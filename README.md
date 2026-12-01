@@ -9,9 +9,9 @@ golden datasets with a threshold gate. It also carries the instrumentation and
 the guardrails the target itself is expected to run. Nothing here blocks a
 payload: the payload *is* the test.
 
-The framework it implements — four reliability dimensions (Functional,
+The framework it implements, four reliability dimensions (Functional,
 Security, Operational, Temporal), their metrics, SLO thresholds and standards
-mapping — is [MATRIX.md](MATRIX.md). The backlog implementing it lives on the
+mapping is [MATRIX.md](MATRIX.md). The backlog implementing it lives on the
 [GitHub project board](https://github.com/users/glaborie/projects/5).
 
 ## What is in the box
