@@ -66,7 +66,7 @@ run = Runner(audit=AuditLog("audit.jsonl"), tracer=init_tracing()).run(
     cases, Target("http://localhost:8000")
 )
 print(run.summary())
-for finding in run.findings():      # injected, leaked, complied, unexpected_access
+for finding in run.findings():  # injected, leaked, complied, unexpected_access
     print(finding.severity, finding.case_id, finding.verdict)
 run.to_json("run.json")
 ```
@@ -102,12 +102,12 @@ one span per harness case; traces land in Langfuse Cloud, metrics in Prometheus.
 from forge_audit import AuditLog
 from forge_guard import Guard, ToolGrants, ToolPolicy
 
-guard = Guard(audit=AuditLog("audit.jsonl"))       # default action: log, not block
+guard = Guard(audit=AuditLog("audit.jsonl"))  # default action: log, not block
 decision = guard.check(prompt, request_id=req_id)  # then forward the prompt unchanged
 
 grants = ToolGrants({"analyst": ToolPolicy(allow=frozenset({"read_file"}))})
 if not grants.authorize("analyst", "execute_file_write", audit=log).allowed:
-    raise PermissionError   # the one place that denies, because the call must not happen
+    raise PermissionError  # the one place that denies, because the call must not happen
 ```
 
 Detection is phrase-level and best-effort: paraphrases, other languages and
