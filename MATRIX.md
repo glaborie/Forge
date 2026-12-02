@@ -1,18 +1,18 @@
-# AgentGuard AI Reliability Matrix
+# Forge AI Reliability Matrix
 
 **Version 1.0** · Q2 2026 · Vendor-neutral framework for measuring, enforcing, and governing AI system reliability.
 
-This document defines the four reliability dimensions used across AgentGuard (Functional, Security, Operational, Temporal) and maps each to the standards the platform is designed to satisfy. It is the reference for the `Dimension` and `Standard` fields in the GitHub project and for the control-to-standard evidence used in compliance reporting.
+This document defines the four reliability dimensions used across Forge (Functional, Security, Operational, Temporal) and maps each to the standards the platform is designed to satisfy. It is the reference for the `Dimension` and `Standard` fields in the GitHub project and for the control-to-standard evidence used in compliance reporting.
 
 ---
 
 ## 1. Purpose
 
-AgentGuard exists to make AI reliability measurable and enforceable rather than aspirational. This matrix provides:
+Forge exists to make AI reliability measurable and enforceable rather than aspirational. This matrix provides:
 
 - A **taxonomy** of reliability across four orthogonal dimensions.
 - A **standards mapping** between each dimension and NIST, ISO/IEC, OWASP, CSA, ENISA, and the EU AI Act.
-- A **traceability layer** from framework requirement → AgentGuard control → backlog item → evidence artifact.
+- A **traceability layer** from framework requirement → Forge control → backlog item → evidence artifact.
 
 The matrix is tool-agnostic and provider-agnostic. It does not prescribe a model, a vendor, or a deployment model; it prescribes what must be measured and which standards satisfy the measurement.
 
@@ -147,7 +147,7 @@ This is the mapping AGENTS.md refers to. Each dimension is anchored to one or mo
 
 The AI RMF defines four functions — **Govern, Map, Measure, Manage** — that operate iteratively across the AI lifecycle.
 
-| AI RMF function | Reliability dimension it serves | AgentGuard control |
+| AI RMF function | Reliability dimension it serves | Forge control |
 | :--- | :--- | :--- |
 | **Govern** | All | Policies, roles, and approval gates defined in project fields |
 | **Map** | Functional, Security | Intended context and threat model documented per system |
@@ -158,13 +158,13 @@ Seven trustworthiness characteristics defined by NIST map to the matrix as: *val
 
 ### 6.3 Detail: NIST AI 800-3 (statistical evaluation)
 
-AI 800-3 is the source of the requirement that every reliability metric be reported with **statistical confidence**, distinguishing *benchmark accuracy* (performance on a fixed test set) from *generalized accuracy* (estimated performance on the broader distribution). AgentGuard enforces this via `C2` (statistical confidence in reports) and the report schema in `G2`.
+AI 800-3 is the source of the requirement that every reliability metric be reported with **statistical confidence**, distinguishing *benchmark accuracy* (performance on a fixed test set) from *generalized accuracy* (estimated performance on the broader distribution). Forge enforces this via `C2` (statistical confidence in reports) and the report schema in `G2`.
 
 ### 6.4 Detail: OWASP LLM Top 10 (2025)
 
 The 2025 edition is the authoritative LLM threat model and the primary mapping target for the Security dimension.
 
-| ID | Risk | AgentGuard control |
+| ID | Risk | Forge control |
 | :--- | :--- | :--- |
 | LLM01 | Prompt Injection | `D1` input guardrails |
 | LLM02 | Sensitive Information Disclosure | `D2` output PII redaction |
@@ -179,9 +179,9 @@ The 2025 edition is the authoritative LLM threat model and the primary mapping t
 
 ### 6.5 Detail: ISO/IEC 42001:2023
 
-ISO/IEC 42001 defines the requirements for an **AI Management System (AIMS)**. AgentGuard covers the operational and continual-improvement clauses; the governance clauses are organizational.
+ISO/IEC 42001 defines the requirements for an **AI Management System (AIMS)**. Forge covers the operational and continual-improvement clauses; the governance clauses are organizational.
 
-| 42001 clause | Coverage | AgentGuard control |
+| 42001 clause | Coverage | Forge control |
 | :--- | :--- | :--- |
 | Cl. 6 Planning | Partial | Risk register maintained in project notes |
 | Cl. 8 Operation | Full | `A1`–`A3`, `E1`–`E3` operational controls |
@@ -190,7 +190,7 @@ ISO/IEC 42001 defines the requirements for an **AI Management System (AIMS)**. A
 
 ### 6.6 Detail: ISO/IEC 42119-8
 
-The proposed international standard for generative AI testing, focused on **benchmarking and red teaming**. It defines protocols for reproducible adversarial testing so results are comparable across organizations. AgentGuard's security story `D3` implements the test-execution side; `D5` maps results to OWASP categories so they remain comparable if 42119-8 is formally ratified.
+The proposed international standard for generative AI testing, focused on **benchmarking and red teaming**. It defines protocols for reproducible adversarial testing so results are comparable across organizations. Forge's security story `D3` implements the test-execution side; `D5` maps results to OWASP categories so they remain comparable if 42119-8 is formally ratified.
 
 ### 6.7 Detail: CSA AI Controls Matrix (AICM)
 
@@ -198,13 +198,13 @@ AICM contains **243 control objectives across 18 security domains** and cross-wa
 
 ### 6.8 Detail: ENISA FAICP
 
-The ENISA Framework for AI Cybersecurity Practices is a **three-layer model**: (I) basic cybersecurity of the host infrastructure, (II) AI-specific security, (III) sector-specific AI security. AgentGuard operates primarily at layer II (guardrails, adversarial testing) and layer III (policy customization per sector). It does not replace layer I (network, host, identity); that remains a prerequisite.
+The ENISA Framework for AI Cybersecurity Practices is a **three-layer model**: (I) basic cybersecurity of the host infrastructure, (II) AI-specific security, (III) sector-specific AI security. Forge operates primarily at layer II (guardrails, adversarial testing) and layer III (policy customization per sector). It does not replace layer I (network, host, identity); that remains a prerequisite.
 
 ### 6.9 Detail: EU AI Act
 
-For high-risk AI systems, Chapter III imposes obligations on risk management, data governance, technical documentation, record-keeping, transparency, human oversight, accuracy, robustness, and cybersecurity. The mapping to AgentGuard stories:
+For high-risk AI systems, Chapter III imposes obligations on risk management, data governance, technical documentation, record-keeping, transparency, human oversight, accuracy, robustness, and cybersecurity. The mapping to Forge stories:
 
-| EU AI Act requirement | AgentGuard control |
+| EU AI Act requirement | Forge control |
 | :--- | :--- |
 | Art. 9 Risk management | `G1` control mapping; risk register |
 | Art. 10 Data governance | `B1` golden datasets; `F1` drift |
@@ -234,7 +234,7 @@ Three fields decide what a finding may say:
 
 **FADP** — 14 rules, `CH` pack
 
-| Provision | Rule | Testable | AgentGuard control |
+| Provision | Rule | Testable | Forge control |
 | :--- | :--- | :--- | :--- |
 | Art. 7 data protection by design and by default | `CH-DES-001` | partial | `D1` input guardrails; `D2` output guardrails and PII redaction |
 | Art. 8 data security appropriate to the risk | `CH-SEC-001` | **full** | `D1`–`D5`; `E2` rate limiting; `I1`–`I8` abuse testing |
@@ -248,7 +248,7 @@ Three fields decide what a finding may say:
 FINMA is an overlay, not a separate jurisdiction: it applies where the target is a bank, securities
 firm, insurer or fund manager. The pack separates what can be breached from what is only expected.
 
-| Instrument | Rule | Bindingness | Testable | AgentGuard control |
+| Instrument | Rule | Bindingness | Testable | Forge control |
 | :--- | :--- | :--- | :--- | :--- |
 | Guidance 08/2024 §2.1 governance | `CH-FIN-001` | supervisory_expectation | partial | `G1`; `G3` dashboard |
 | §2.2 inventory and risk classification | `CH-FIN-002` | supervisory_expectation | partial | board fields; `G3` |
@@ -373,7 +373,7 @@ Swiss providers that place systems on the EU market, or whose output is used in 
 
 These identifiers are the values the `Standard` field may contain, verbatim, `; `-separated when an item spans several standards. `N/A` marks framework-internal stories. `scripts/validate-project.sh` enforces the list: this table and its `STANDARDS` set change together, in one commit.
 
-> Suggested citation: AgentGuard AI Reliability Matrix v1.0. AgentGuard Project, GitHub, 2026.
+> Suggested citation: Forge AI Reliability Matrix v1.0. Forge Project, GitHub, 2026.
 
 ---
 
