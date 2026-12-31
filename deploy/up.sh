@@ -25,6 +25,11 @@ set +a
 : "${LANGFUSE_PUBLIC_KEY:?LANGFUSE_PUBLIC_KEY is not set in $ENV_FILE}"
 : "${LANGFUSE_SECRET_KEY:?LANGFUSE_SECRET_KEY is not set in $ENV_FILE}"
 : "${LANGFUSE_BASE_URL:?LANGFUSE_BASE_URL is not set in $ENV_FILE}"
+: "${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is not set in $ENV_FILE}"
+if [[ "$GRAFANA_ADMIN_PASSWORD" == "admin" || "$GRAFANA_ADMIN_PASSWORD" == "change-me" ]]; then
+  echo "GRAFANA_ADMIN_PASSWORD must not be the default value" >&2
+  exit 1
+fi
 
 export LANGFUSE_OTLP_ENDPOINT="${LANGFUSE_BASE_URL%/}/api/public/otel"
 export LANGFUSE_AUTH_STRING="$(printf '%s:%s' "$LANGFUSE_PUBLIC_KEY" "$LANGFUSE_SECRET_KEY" | base64 -w0)"
