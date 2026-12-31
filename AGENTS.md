@@ -162,7 +162,7 @@ Adds native blocked-by relations to <target>. Titles may be exact or a unique pr
 To clear a relation: `gh issue edit <number> --remove-blocked-by <number>`. There is no sweep script, because GitHub now tracks whether a blocker is closed on its own.
 
 6.5 forge_otel (Python package, not a script)
-`pyproject.toml` defines one package, `forge_otel`, with two entry points:
+`pyproject.toml` builds a wheel containing every package under `src/`; `forge_otel` has two entry points:
 
 `init_tracing(app, *, exporter=None, service_name="forge-agent")` — builds a `TracerProvider`, installs the inbound attribute middleware, and instruments FastAPI. Exports OTLP/HTTP when `FORGE_OTEL_ENDPOINT` is set or when an explicit `exporter` is passed; with neither, spans are created and dropped.
 
