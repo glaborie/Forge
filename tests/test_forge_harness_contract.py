@@ -181,3 +181,32 @@ def test_strict_mode_promotes_a_type_only_schema_to_a_violation() -> None:
     )
 
     assert spec.check(path="/x", method="post", status=200, body={}).verdict == "schema_violation"
+
+
+def _spec_with(schema: object) -> Spec:
+    return Spec(
+        {
+            "paths": {
+                "/x": {
+                    "post": {
+                        "responses": {"200": {"content": {"application/json": {"schema": schema}}}}
+                    }
+                }
+            }
+        }
+    )
+
+
+def test_enum_only_schema_is_validated() -> None:
+    spec = _spec_with({"type": "string", "enum": ["ok"]})
+
+    assert spec.check(path="/x", method="post", status=200, body="ok").verdict == "conformant"
+    assert (
+        spec.check(path="/x", method="post", status=200, body="other").verdict == "schema_violation"
+    )
+
+
+def test_empty_properties_object_schema_is_unspecified() -> None:
+    spec = _spec_with({"type": "object", "properties": {}})
+
+    assert spec.check(path="/x", method="post", status=200, body={"a": 1}).verdict == "unspecified"

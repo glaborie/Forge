@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 from pathlib import Path
 
 import forge_guard
@@ -96,6 +97,26 @@ def test_flagged_decisions_land_in_the_review_queue_and_audit_log(tmp_path: Path
     assert entries[0].action == "flag"
     assert entries[0].request_id == "req-1"
     AuditLog(audit_path).verify()
+
+
+def test_review_queue_escapes_request_id_and_category(tmp_path: Path) -> None:
+    queue_path = tmp_path / "review.jsonl"
+    category = 'evil"\n{"forged": true}'
+    request_id = 'req"\n{"forged": true}'
+    guard = Guard(
+        detectors=[ModelDetector(lambda text: (category, 0.7))],
+        review_queue=queue_path,
+    )
+
+    decision = guard.check("hello", request_id=request_id)
+
+    assert decision.action == "flag"
+    lines = queue_path.read_text().splitlines()
+    assert len(lines) == 1
+    assert json.loads(lines[0]) == {
+        "request_id": request_id,
+        "reasons": [category],
+    }
 
 
 def test_allowed_requests_are_not_audited(tmp_path: Path) -> None:

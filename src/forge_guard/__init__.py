@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import re
 import unicodedata
 from collections.abc import Callable, Iterable
@@ -357,10 +358,11 @@ class Guard:
                 tenant_id=tenant_id,
             )
         if action == "flag" and self.review_queue is not None:
-            self.review_queue.open("a", encoding="utf-8").write(
-                f'{{"request_id": "{request_id or ""}", "reasons": "'
-                f'{",".join(sorted({f.category for f in findings}))}"}}\n'
-            )
+            entry = {
+                "request_id": request_id or "",
+                "reasons": sorted({f.category for f in findings}),
+            }
+            self.review_queue.open("a", encoding="utf-8").write(json.dumps(entry) + "\n")
         return decision
 
     def _flag_finding(self, flag: str) -> Finding | None:

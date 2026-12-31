@@ -27,12 +27,26 @@ class Conformance:
 # Keys that say something about a body's shape. A schema with none of them only
 # restates the JSON type, which every JSON body satisfies.
 _INFORMATIVE = frozenset(
-    {"properties", "required", "items", "anyOf", "oneOf", "allOf", "patternProperties"}
+    {
+        "required",
+        "items",
+        "anyOf",
+        "oneOf",
+        "allOf",
+        "patternProperties",
+        "enum",
+        "const",
+    }
 )
 
 
 def _constrains(schema: Any) -> bool:
-    return isinstance(schema, dict) and bool(_INFORMATIVE & set(schema))
+    if not isinstance(schema, dict):
+        return False
+    if _INFORMATIVE & set(schema):
+        return True
+    properties = schema.get("properties")
+    return bool(properties) or schema.get("additionalProperties") is False
 
 
 class Spec:
