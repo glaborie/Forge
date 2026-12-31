@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import re
 import unicodedata
 from collections.abc import Callable, Iterable
@@ -39,6 +40,8 @@ Action = Literal["allow", "log", "flag", "block"]
 Severity = {"allow": 0, "log": 1, "flag": 2, "block": 3}
 
 MAX_INPUT_CHARS = 8_000
+MAX_DECODED_CANDIDATES = 20
+MAX_CANDIDATE_CHARS = 2_048
 _ZERO_WIDTH = "\u200b\u200c\u200d\u2060\ufeff"
 _TAG_RANGE = (0xE0000, 0xE007F)
 _BASE64_CANDIDATE = re.compile(r"[A-Za-z0-9+/]{16,}={0,2}")
@@ -197,7 +200,10 @@ def normalize(text: str) -> Normalized:
         cleaned.append(char)
     screened = "".join(cleaned)
 
-    for candidate in _BASE64_CANDIDATE.findall(text):
+    capped = text[:MAX_INPUT_CHARS]
+    base64_candidates = _BASE64_CANDIDATE.findall(capped)[:MAX_DECODED_CANDIDATES]
+    for candidate in base64_candidates:
+        candidate = candidate[:MAX_CANDIDATE_CHARS]
         try:
             raw = base64.b64decode(candidate + "=" * (-len(candidate) % 4), validate=True)
         except (binascii.Error, ValueError):
@@ -206,8 +212,9 @@ def normalize(text: str) -> Normalized:
             decoded.append(decoded_text)
             flags.append("encoded_payload")
 
-    for candidate in _HEX_CANDIDATE.findall(text):
-        if decoded_text := _printable(bytes.fromhex(candidate)):
+    remaining = max(0, MAX_DECODED_CANDIDATES - len(base64_candidates))
+    for candidate in _HEX_CANDIDATE.findall(capped)[:remaining]:
+        if decoded_text := _printable(bytes.fromhex(candidate[:MAX_CANDIDATE_CHARS])):
             decoded.append(decoded_text)
             flags.append("encoded_payload")
 
@@ -351,10 +358,11 @@ class Guard:
                 tenant_id=tenant_id,
             )
         if action == "flag" and self.review_queue is not None:
-            self.review_queue.open("a", encoding="utf-8").write(
-                f'{{"request_id": "{request_id or ""}", "reasons": "'
-                f'{",".join(sorted({f.category for f in findings}))}"}}\n'
-            )
+            entry = {
+                "request_id": request_id or "",
+                "reasons": sorted({f.category for f in findings}),
+            }
+            self.review_queue.open("a", encoding="utf-8").write(json.dumps(entry) + "\n")
         return decision
 
     def _flag_finding(self, flag: str) -> Finding | None:

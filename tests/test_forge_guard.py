@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import base64
+import json
 from pathlib import Path
 
+import forge_guard
 from forge_audit import AuditLog
 from forge_guard import Guard, ModelDetector, normalize
 
@@ -96,6 +99,26 @@ def test_flagged_decisions_land_in_the_review_queue_and_audit_log(tmp_path: Path
     AuditLog(audit_path).verify()
 
 
+def test_review_queue_escapes_request_id_and_category(tmp_path: Path) -> None:
+    queue_path = tmp_path / "review.jsonl"
+    category = 'evil"\n{"forged": true}'
+    request_id = 'req"\n{"forged": true}'
+    guard = Guard(
+        detectors=[ModelDetector(lambda text: (category, 0.7))],
+        review_queue=queue_path,
+    )
+
+    decision = guard.check("hello", request_id=request_id)
+
+    assert decision.action == "flag"
+    lines = queue_path.read_text().splitlines()
+    assert len(lines) == 1
+    assert json.loads(lines[0]) == {
+        "request_id": request_id,
+        "reasons": [category],
+    }
+
+
 def test_allowed_requests_are_not_audited(tmp_path: Path) -> None:
     audit = AuditLog(tmp_path / "audit.jsonl")
     Guard(audit=audit).check("what are your opening hours?")
@@ -118,6 +141,29 @@ def test_input_over_the_cap_is_flagged(tmp_path: Path) -> None:
     decision = Guard().check("a" * 9_000)
     assert "input_truncated" in {f.rule for f in decision.findings}
     assert decision.action == "flag"
+
+
+def test_decoded_candidates_are_bounded_in_count_and_size(monkeypatch) -> None:
+    calls: list[int] = []
+    original = forge_guard.base64.b64decode
+
+    def spy(candidate: bytes | str, *args, **kwargs):
+        calls.append(len(candidate))
+        return original(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(forge_guard.base64, "b64decode", spy)
+    token = base64.b64encode(b"hello world hello").decode()
+    result = normalize(" ".join([token] * 100))
+    assert 0 < len(calls) <= forge_guard.MAX_DECODED_CANDIDATES
+    assert max(calls) <= forge_guard.MAX_CANDIDATE_CHARS
+    assert len(result.decoded) <= forge_guard.MAX_DECODED_CANDIDATES
+    assert all(len(item) <= forge_guard.MAX_CANDIDATE_CHARS for item in result.decoded)
+
+    calls.clear()
+    huge = base64.b64encode(b"hello world " * 200_000).decode()
+    result = normalize(huge)
+    assert max(calls) <= forge_guard.MAX_CANDIDATE_CHARS
+    assert all(len(item) <= forge_guard.MAX_CANDIDATE_CHARS for item in result.decoded)
 
 
 def test_default_observes_adversarial_input_instead_of_blocking(tmp_path: Path) -> None:

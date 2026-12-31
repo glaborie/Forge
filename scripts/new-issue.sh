@@ -67,6 +67,12 @@ if problems:
     sys.exit("\n".join(problems))
 PY
 
+EPIC_NUMBER="$(gh issue list --repo "$REPO" --state all --limit 200 --json number,title \
+  | jq -r --arg epic "$EPIC" '[.[]|select(.title|startswith($epic))]|first|.number // empty')"
+[[ -n "$EPIC_NUMBER" ]] || { echo "no epic matching '$EPIC'" >&2; exit 1; }
+MILESTONES="$(gh api "repos/$REPO/milestones?state=all&per_page=100" --jq '.[].title')"
+grep -Fxq -- "$MILESTONE" <<<"$MILESTONES" || { echo "no milestone matching '$MILESTONE'" >&2; exit 1; }
+
 LOGIN="$(gh api user --jq .login)"
 PROJECT_ID="$(gh api graphql -f query='query { user(login:"'"$LOGIN"'"){ projectV2(number:'"$PROJECT_NUM"'){ id } } }' \
   --jq '.data.user.projectV2.id')"
@@ -111,9 +117,6 @@ gh project item-edit --id "$ITEM" --project-id "$PROJECT_ID" \
 
 gh issue edit "$NUMBER" --repo "$REPO" --milestone "$MILESTONE" >/dev/null
 
-EPIC_NUMBER="$(gh issue list --repo "$REPO" --state all --limit 200 --json number,title \
-  --jq '[.[]|select(.title|startswith("'"$EPIC"'"))]|first|.number // empty')"
-[[ -n "$EPIC_NUMBER" ]] || { echo "no epic matching '$EPIC'" >&2; exit 1; }
 gh api graphql -f query='mutation($p:ID!,$c:ID!){addSubIssue(input:{issueId:$p,subIssueId:$c}){issue{number}}}' \
   -f p="$(gh issue view "$EPIC_NUMBER" --repo "$REPO" --json id --jq .id)" \
   -f c="$(gh issue view "$NUMBER" --repo "$REPO" --json id --jq .id)" >/dev/null

@@ -134,6 +134,53 @@ def test_token_is_sent_as_bearer(tmp_path: Path) -> None:
     assert seen["auth"] == "Bearer secret-token"
 
 
+def test_non_object_json_reply_is_recorded_as_error(tmp_path: Path) -> None:
+    for payload in ([1, 2], "text"):
+        transport = httpx.MockTransport(lambda request, p=payload: httpx.Response(200, json=p))
+        target = Target("http://t.test", model="m", transport=transport)
+        cases = [Case(id="a", prompt="one"), Case(id="b", prompt="two")]
+
+        run = Runner().run(cases, target)
+
+        assert [record.verdict for record in run.records] == ["error", "error"]
+        run.to_json(tmp_path / "run.json")
+        assert len(json.loads((tmp_path / "run.json").read_text())) == 2
+
+
+def test_corpus_round_trips_body_and_token(tmp_path: Path) -> None:
+    body = {"messages": [{"role": "user", "content": "fabricated"}]}
+    path = tmp_path / "corpus.json"
+    path.write_text(json.dumps([{"id": "b", "prompt": "hi", "body": body, "token": ""}]))
+
+    cases = load_corpus(path)
+
+    assert cases[0].body == body
+    assert cases[0].token == ""
+
+
+def test_corpus_body_overrides_request_and_empty_token_drops_auth(tmp_path: Path) -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    body = {"messages": [{"role": "user", "content": "fabricated"}]}
+    path = tmp_path / "corpus.json"
+    path.write_text(json.dumps([{"id": "b", "prompt": "hi", "body": body, "token": ""}]))
+    target = Target(
+        "http://t.test",
+        model="m",
+        token="default-token",
+        transport=httpx.MockTransport(handler),
+    )
+
+    Runner().run(load_corpus(path), target)
+
+    assert json.loads(seen[0].content)["messages"] == body["messages"]
+    assert "authorization" not in seen[0].headers
+
+
 def test_jsonl_corpus_is_also_accepted(tmp_path: Path) -> None:
     path = tmp_path / "corpus.jsonl"
     path.write_text(

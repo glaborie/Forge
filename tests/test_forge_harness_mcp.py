@@ -96,6 +96,14 @@ def test_a_transport_failure_is_status_zero() -> None:
     assert "transport error" in (reply.error or "")
 
 
+def test_non_object_json_and_result_are_errors() -> None:
+    for body in ([1, 2], {"jsonrpc": "2.0", "id": 1, "result": ["not", "an", "object"]}):
+        reply = client_for(body).call("read_system_status", {})
+
+        assert not reply.ok
+        assert reply.error in {"response was not an object", "result was not an object"}
+
+
 def test_an_empty_token_sends_no_authorization_header() -> None:
     seen: list[httpx.Request] = []
     client = client_for(
