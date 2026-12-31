@@ -321,6 +321,98 @@ def test_check_fails_and_still_writes_the_artifact(tmp_path: Path) -> None:
     assert "hallucination" in data["failed"]
 
 
+def test_check_accepts_a_manual_override_with_an_approval_record(tmp_path: Path) -> None:
+    dataset_path = tmp_path / "golden.json"
+    dataset_of(GoldenCase(id="c1", input="q", expected="e")).save(dataset_path)
+    dataset_hash = Dataset.load(dataset_path).content_hash
+    run = gate.RecordedRun(
+        dataset="golden",
+        dataset_hash=dataset_hash,
+        judge="judge",
+        at="2026-01-01",
+        cases=[
+            gate.RecordedCase(id="c1", input="q", output="a", scores=[score("hallucination", 0.1)])
+        ],
+        judge_model="judge",
+        rubrics={metric: evaluator_version(RUBRICS[metric], "judge") for metric in THRESHOLDS},
+    )
+    run_path = tmp_path / "run.json"
+    run.save(run_path)
+    approval_path = tmp_path / "approval.json"
+    approval_path.write_text(
+        json.dumps(
+            {
+                "approved_by": "release-manager",
+                "reason": "known regression, rollback scheduled",
+                "approved_at": "2026-01-01T00:00:00+00:00",
+                "dataset_hash": dataset_hash,
+            }
+        )
+    )
+    report_path = tmp_path / "report.json"
+
+    code = main(
+        [
+            "check",
+            "--run",
+            str(run_path),
+            "--dataset",
+            str(dataset_path),
+            "--thresholds",
+            str(_thresholds(tmp_path)),
+            "--report",
+            str(report_path),
+            "--override",
+            str(approval_path),
+        ]
+    )
+
+    assert code == 0
+    data = json.loads(report_path.read_text())
+    assert data["passed"] is False
+    assert data["accepted"] is True
+    assert data["override"]["approved_by"] == "release-manager"
+    loaded = gate.Report.load(report_path)
+    assert loaded.accepted
+    assert "PASS (override)" in loaded.render()
+
+
+def test_an_override_without_a_valid_record_is_rejected(tmp_path: Path) -> None:
+    dataset_path = tmp_path / "golden.json"
+    dataset_of(GoldenCase(id="c1", input="q", expected="e")).save(dataset_path)
+    dataset_hash = Dataset.load(dataset_path).content_hash
+    run = gate.RecordedRun(
+        dataset="golden",
+        dataset_hash=dataset_hash,
+        judge="judge",
+        at="2026-01-01",
+        cases=[
+            gate.RecordedCase(id="c1", input="q", output="a", scores=[score("hallucination", 0.1)])
+        ],
+    )
+    run_path = tmp_path / "run.json"
+    run.save(run_path)
+    approval_path = tmp_path / "approval.json"
+    approval_path.write_text(json.dumps({"approved_by": "release-manager"}))
+
+    assert (
+        main(
+            [
+                "check",
+                "--run",
+                str(run_path),
+                "--dataset",
+                str(dataset_path),
+                "--thresholds",
+                str(_thresholds(tmp_path)),
+                "--override",
+                str(approval_path),
+            ]
+        )
+        == 2
+    )
+
+
 def test_check_fails_when_the_dataset_moved_under_the_run(tmp_path: Path) -> None:
     dataset_path = tmp_path / "golden.json"
     dataset_of(GoldenCase(id="c1", input="q", expected="e")).save(dataset_path)

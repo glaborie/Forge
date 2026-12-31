@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+  pull-requests: write
+
 jobs:
   quality-and-tests:
     runs-on: ubuntu-latest
@@ -55,6 +59,23 @@ jobs:
         with:
           name: evaluation-report
           path: evaluation-report.json
+
+      - name: Post evaluation summary to PR
+        if: always() && github.event_name == 'pull_request' && hashFiles('evaluation-report.json') != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          uv run python - <<'PY' > evaluation-summary.md
+          from forge_eval.gate import Report
+
+          print("## Functional evaluation gate\n")
+          print("```")
+          print(Report.load("evaluation-report.json").render())
+          print("```")
+          PY
+          cat evaluation-summary.md >> "$GITHUB_STEP_SUMMARY"
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file evaluation-summary.md
 
       # Read-only on the board: this must never be able to mutate project 5.
       # Skipped on fork PRs, where repository secrets are not exposed.
