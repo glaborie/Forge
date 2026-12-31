@@ -454,6 +454,8 @@ print(dataset.content_hash)  # pin this in the report
 
 **Editing is list manipulation.** `cases` is a plain list, so the API edits it in place and a UI edits it by round-tripping JSON or CSV through the same loader. `save()` refuses a `.csv` path instead of writing JSON into one; use `to_csv()`. There is no server here — the dashboard this repo plans will call these functions rather than shell out.
 
+`CandidateQueue(path)` turns failed production traces into candidate cases for the next regression suite. `promote(case, trace_id=..., failure=...)` queues a pending `Candidate`; `approve(id, reviewer=...)` and `reject(id, reviewer=...)` record the reviewer's decision; `approved_cases()` lists approved cases; `merge_approved(dataset)` appends them once (deduplicated by case id) and returns what was added. The queue is an append-only JSONL event log, so review history survives; it does not edit or save the dataset for the caller.
+
 6.14 forge_eval (Python package, not a script)
 `Evaluator(ask, rubric, model="", version="")` turns one answer into one `Score`. `ask` is a caller-supplied `prompt -> text` callable, the same shape `ModelDetector` takes, so no model is bundled; `forge_eval.openrouter.ask()` is the adapter and reads `OPENROUTER_MODEL` / `OPENROUTER_BASE_URL` / `OPENROUTER_API_KEY` like `forge_guard.openrouter`.
 

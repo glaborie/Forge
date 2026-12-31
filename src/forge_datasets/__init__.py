@@ -130,3 +130,8 @@ class Dataset:
             writer.writeheader()
             for case in self.cases:
                 writer.writerow(asdict(case))
+
+
+from .candidates import Candidate as Candidate
+from .candidates import CandidateError as CandidateError
+from .candidates import CandidateQueue as CandidateQueue
