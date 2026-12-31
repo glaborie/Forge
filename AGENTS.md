@@ -204,7 +204,7 @@ gcx login local --server http://localhost:13000 --token <service-account-token>
 On a headless host there is no OS keyring, so gcx refuses to store credentials until plaintext is allowed explicitly: run `gcx config set credentials.keychain off` once (or export `GCX_KEYCHAIN=off`). The token then lives in `~/.config/gcx/config.yaml` at mode 600. Note that `gcx alert` manages Grafana-managed alert rules and does not see the Prometheus rules in `deploy/prometheus/alerts.yml` — those remain the alerting source of truth.
 
 6.7 forge_audit (Python package, not a script)
-`AuditLog(path)` appends one JSON line per guardrail decision and chains each record to its predecessor's hash.
+`AuditLog(path)` appends one JSON line per guardrail decision and chains each record to its predecessor's hash. Appends are serialized across threads and processes (`fcntl.flock`).
 
 ```python
 from forge_audit import AuditLog

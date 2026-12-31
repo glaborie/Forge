@@ -11,6 +11,7 @@ Stdlib only — an audit trail should not depend on a library upgrading.
 from __future__ import annotations
 
 import csv
+import fcntl
 import hashlib
 import json
 import os
@@ -75,25 +76,28 @@ class AuditLog:
         timestamp: str | None = None,
     ) -> Entry:
         """Append one decision. `input_text` is hashed, never stored."""
-        with self._lock:
-            prev = self._last_hash()
-            entry = Entry(
-                timestamp=timestamp or datetime.now(UTC).isoformat(timespec="milliseconds"),
-                input_hash=hashlib.sha256(input_text.encode()).hexdigest(),
-                policy=policy,
-                action=action,
-                reason=reason,
-                request_id=request_id,
-                tenant_id=tenant_id,
-                prev=prev,
-                hash="",
-            )
-            entry = Entry(**{**asdict(entry), "hash": _digest(asdict(entry))})
-            with self.path.open("a", encoding="utf-8") as handle:
+        with self._lock, self.path.open("a", encoding="utf-8") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                prev = self._last_hash()
+                entry = Entry(
+                    timestamp=timestamp or datetime.now(UTC).isoformat(timespec="milliseconds"),
+                    input_hash=hashlib.sha256(input_text.encode()).hexdigest(),
+                    policy=policy,
+                    action=action,
+                    reason=reason,
+                    request_id=request_id,
+                    tenant_id=tenant_id,
+                    prev=prev,
+                    hash="",
+                )
+                entry = Entry(**{**asdict(entry), "hash": _digest(asdict(entry))})
                 handle.write(json.dumps(asdict(entry), sort_keys=True) + "\n")
                 handle.flush()
                 os.fsync(handle.fileno())
-            return entry
+                return entry
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
     def entries(self) -> list[Entry]:
         return [
