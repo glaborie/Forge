@@ -206,7 +206,7 @@ gcx login local --server http://localhost:13000 --token <service-account-token>
 On a headless host there is no OS keyring, so gcx refuses to store credentials until plaintext is allowed explicitly: run `gcx config set credentials.keychain off` once (or export `GCX_KEYCHAIN=off`). The token then lives in `~/.config/gcx/config.yaml` at mode 600. Note that `gcx alert` manages Grafana-managed alert rules and does not see the Prometheus rules in `deploy/prometheus/alerts.yml` — those remain the alerting source of truth.
 
 6.7 forge_audit (Python package, not a script)
-`AuditLog(path)` appends one JSON line per guardrail decision and chains each record to its predecessor's hash.
+`AuditLog(path)` appends one JSON line per guardrail decision and chains each record to its predecessor's hash. Appends are serialized across threads and processes (`fcntl.flock`).
 
 ```python
 from forge_audit import AuditLog
@@ -227,7 +227,7 @@ log.to_json("export.json")
 
 `input_text` is hashed with SHA-256 and never stored. Records carry `timestamp, input_hash, policy, action, reason, request_id, tenant_id, prev, hash` — the first five are A3's contracted fields, the rest are correlation and chain state.
 
-The guarantee is **tamper-evident, not tamper-proof**: `verify()` detects modification, but anyone with the file can rewrite the whole chain. Real immutability needs WORM storage or shipping each batch to an append-only sink, which is infrastructure this repo does not have. Say so before claiming immutability to an auditor.
+Each append also updates the `<path>.head` sidecar to the newest hash, and `verify()` checks the final hash against it, so removing trailing records or emptying the file raises. The guarantee is **tamper-evident, not tamper-proof**: `verify()` detects modification and tail removal only while the sidecar is intact; anyone with both files can rewrite the chain. Real immutability needs WORM storage or shipping each batch to an append-only sink, which is infrastructure this repo does not have. Say so before claiming immutability to an auditor.
 
 6.8 new-issue.sh
 ```
