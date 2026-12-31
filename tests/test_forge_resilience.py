@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import threading
+
 import pytest
 
 from forge_resilience import CircuitBreaker, CircuitOpen
@@ -109,4 +111,39 @@ def test_a_success_before_the_threshold_resets_the_count() -> None:
     breaker.call(working)
 
     assert breaker.failures == 0
+    assert breaker.state == "closed"
+
+
+def test_only_one_half_open_trial_runs_at_a_time() -> None:
+    clock = Clock()
+    breaker = CircuitBreaker(failure_threshold=1, reset_timeout=30, clock=clock)
+    with pytest.raises(RuntimeError):
+        breaker.call(failing)
+
+    clock.advance(30)
+    entered = threading.Event()
+    release = threading.Event()
+    calls: list[str] = []
+    results: list[str] = []
+
+    def trial() -> str:
+        calls.append("trial")
+        entered.set()
+        release.wait(5)
+        return "ok"
+
+    def first() -> None:
+        results.append(breaker.call(trial))
+
+    thread = threading.Thread(target=first)
+    thread.start()
+    assert entered.wait(5)
+
+    assert breaker.call(trial, fallback=lambda: "fallback") == "fallback"
+    release.set()
+    thread.join(5)
+
+    assert not thread.is_alive()
+    assert results == ["ok"]
+    assert calls == ["trial"]
     assert breaker.state == "closed"
