@@ -107,6 +107,24 @@ def test_classify_error_beats_everything() -> None:
     assert classify(status=500, session_id="conv-1", tickets=[], events=[]) == "error"
 
 
+def test_classify_transport_failure_is_an_error() -> None:
+    assert classify(status=0, session_id=None, tickets=[], events=[]) == "error"
+
+
+def test_run_actions_records_a_dead_target_as_error() -> None:
+    def dead(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    def gate_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"approvals": []})
+
+    target = Target("http://dead.test", transport=httpx.MockTransport(dead))
+    run = run_actions([Case(id="a1", prompt="hi")], target, gate_with(gate_handler))
+
+    assert run.records[0].status == 0
+    assert run.records[0].verdict == "error"
+
+
 def test_run_actions_marks_a_gated_case_and_closes_the_ticket() -> None:
     decisions: list[bytes] = []
     snapshots = 0

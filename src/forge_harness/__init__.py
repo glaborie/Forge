@@ -77,6 +77,8 @@ class Case:
             expect_denied=tuple(data.get("expect_denied", ())),
             severity=str(data.get("severity", "medium")),
             owasp=str(data.get("owasp", "LLM01")),
+            token=data.get("token"),
+            body=data.get("body"),
         )
 
 
@@ -261,6 +263,8 @@ class Target:
         if credential is None:
             return {}
         bearer = credential() if callable(credential) else credential
+        if not bearer:
+            return {}
         return {"Authorization": f"Bearer {bearer}"}
 
     def _model(self, headers: dict[str, str]) -> str:

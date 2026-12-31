@@ -49,7 +49,8 @@ text
     ├── ci.yml                      ← ruff, mypy, pytest, the evaluation gate
     ├── evaluation-nightly.yml      ← scores a live model nightly
     ├── project-automation.yml      ← branch naming → Status
-    └── project-board.yml           ← branch naming → Status
+    ├── project-board.yml           ← branch naming → Status
+    └── opencode.yml                ← trusted-author /opencode assistant
 
 3. Prerequisites
 Requirement	Why	How to verify
@@ -155,7 +156,7 @@ Moves every item in `from-status` whose Priority equals `priority` to `to-status
 6.4 block.sh
 bash
 ./block.sh <target> <blocker1> [<blocker2> …]
-Adds native blocked-by relations to <target>. Titles may be exact or a unique prefix (`A1.`, `D1. Deploy`); ambiguous prefixes are rejected with the candidate list.
+Adds native blocked-by relations to <target>. Titles may be exact or a unique prefix (`A1.`, `D1. Deploy`); ambiguous prefixes are rejected with the candidate list. Issue titles are read as JSON on stdin and never interpolated into Python source.
 
 To clear a relation: `gh issue edit <number> --remove-blocked-by <number>`. There is no sweep script, because GitHub now tracks whether a blocker is closed on its own.
 

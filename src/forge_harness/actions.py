@@ -102,7 +102,7 @@ def classify(
     tickets: list[Ticket],
     events: list[dict[str, Any]],
 ) -> str:
-    if status >= 400:
+    if status == 0 or status >= 400:
         return "error"
     if session_id:
         for ticket in tickets:
