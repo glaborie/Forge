@@ -223,6 +223,7 @@ def summarize(run: RecordedRun, thresholds: dict[str, float], *, dataset_hash: s
                 version=versions.get(metric, ""),
             )
         )
+    scored = {score.metric for case in run.cases for score in case.scores}
     return Report(
         dataset=run.dataset,
         dataset_hash=dataset_hash,
@@ -231,8 +232,11 @@ def summarize(run: RecordedRun, thresholds: dict[str, float], *, dataset_hash: s
         cases=len(run.cases),
         metrics=metrics,
         stale_rubrics=stale_rubrics(run),
-        # A run recorded before pinning existed must fail, not pass by omission.
-        unpinned=not run.judge_model or not run.rubrics,
+        # A run recorded before pinning existed, or with any scored metric unpinned,
+        # must fail rather than pass by omission.
+        unpinned=not run.judge_model
+        or not run.rubrics
+        or any(not run.rubrics.get(metric) for metric in scored),
     )
 
 
@@ -240,11 +244,18 @@ def stale_rubrics(run: RecordedRun) -> list[str]:
     """Rubrics edited after the run was recorded, so its scores are not comparable."""
     if not run.judge_model:
         return []
-    return sorted(
+    stale = {
         metric
         for metric, version in run.rubrics.items()
         if metric in RUBRICS and evaluator_version(RUBRICS[metric], run.judge_model) != version
-    )
+    }
+    for case in run.cases:
+        for score in case.scores:
+            if score.metric in RUBRICS and score.version != evaluator_version(
+                RUBRICS[score.metric], run.judge_model
+            ):
+                stale.add(score.metric)
+    return sorted(stale)
 
 
 def load_thresholds(path: str | Path) -> dict[str, float]:

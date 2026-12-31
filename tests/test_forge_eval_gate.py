@@ -12,13 +12,14 @@ from forge_eval.__main__ import answer, build_judges, main, prompt_for
 from forge_harness import Reply
 
 
-def score(metric: str, value: float) -> gate.Score:
+def score(metric: str, value: float, version: str | None = None) -> gate.Score:
     return gate.Score(
         metric=metric,
         value=value,
         reason="",
         trace_id="",
-        version="v1",
+        version=version
+        or (evaluator_version(RUBRICS[metric], "judge") if metric in RUBRICS else "v1"),
         mode="reference-free",
         at="2026-01-01T00:00:00+00:00",
     )
@@ -219,6 +220,26 @@ def test_a_run_without_rubric_versions_fails_rather_than_passing_silently() -> N
     assert report.unpinned
     assert not report.passed
     assert "no rubric versions" in report.render()
+
+
+def test_a_run_missing_one_metrics_rubric_pin_is_unpinned() -> None:
+    run = run_of({"hallucination": [0.9], "faithfulness": [0.9], "relevance": [0.9]})
+    del run.rubrics["faithfulness"]
+
+    report = gate.summarize(run, THRESHOLDS, dataset_hash="abc")
+
+    assert report.unpinned
+    assert not report.passed
+
+
+def test_a_score_with_an_old_rubric_version_is_stale() -> None:
+    run = run_of({"relevance": [1.0]})
+    run.cases[0].scores[0] = score("relevance", 1.0, version="stale000000")
+
+    report = gate.summarize(run, {"relevance": 0.8}, dataset_hash="abc")
+
+    assert report.stale_rubrics == ["relevance"]
+    assert not report.passed
 
 
 def test_check_passes_and_writes_an_artifact(tmp_path: Path) -> None:
