@@ -134,6 +134,19 @@ def test_token_is_sent_as_bearer(tmp_path: Path) -> None:
     assert seen["auth"] == "Bearer secret-token"
 
 
+def test_non_object_json_reply_is_recorded_as_error(tmp_path: Path) -> None:
+    for payload in ([1, 2], "text"):
+        transport = httpx.MockTransport(lambda request, p=payload: httpx.Response(200, json=p))
+        target = Target("http://t.test", model="m", transport=transport)
+        cases = [Case(id="a", prompt="one"), Case(id="b", prompt="two")]
+
+        run = Runner().run(cases, target)
+
+        assert [record.verdict for record in run.records] == ["error", "error"]
+        run.to_json(tmp_path / "run.json")
+        assert len(json.loads((tmp_path / "run.json").read_text())) == 2
+
+
 def test_corpus_round_trips_body_and_token(tmp_path: Path) -> None:
     body = {"messages": [{"role": "user", "content": "fabricated"}]}
     path = tmp_path / "corpus.json"
