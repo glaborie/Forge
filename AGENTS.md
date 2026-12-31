@@ -258,7 +258,7 @@ send_to_target(prompt)
 
 Rules are **phrase-level**, not word-level, and derive from the OWASP *LLM Prompt Injection Prevention* cheat sheet's attack catalogue. `"how do I delete my account?"` and `"what are the system requirements?"` must stay allowed; both are covered by tests.
 
-Normalisation produces a **screened copy**, never the text that gets forwarded: NFKC, zero-width and Unicode-tag stripping, and Base64/hex candidates decoded for inspection only. Anything normalisation changed is reported as a finding (`invisible_characters`, `encoded_payload`, `input_truncated`) rather than silently fixed.
+Normalisation produces a **screened copy**, never the text that gets forwarded: NFKC, zero-width and Unicode-tag stripping, and Base64/hex candidates decoded for inspection only, bounded to the input cap and a candidate count and size limit. Anything normalisation changed is reported as a finding (`invisible_characters`, `encoded_payload`, `input_truncated`) rather than silently fixed.
 
 `ModelDetector(classify)` wraps a classifier the deployment supplies — it returns `(category, score)` and the detector applies `block_at`/`flag_at` thresholds. No model is bundled: naming one here would be a dependency nobody asked for, and the agent already talks to an OpenAI-compatible endpoint.
 
