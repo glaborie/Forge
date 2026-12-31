@@ -99,6 +99,7 @@ gh api graphql --paginate -f query='
          state: (.content.state // null),
          epic: (.content.parent.title // null),
          blockedby: ([.content.blockedBy.nodes[]?.title] | join("; ")),
+         blockedbyopen: ([.content.blockedBy.nodes[]? | select(.state != "CLOSED") | .title] | join("; ")),
          fields: (
            .fieldValues.nodes
            | map(select(.field?.name != null) | {

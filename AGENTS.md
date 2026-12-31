@@ -127,6 +127,7 @@ type	Issue or PullRequest
 title, number, url, state	issue identity
 epic	parent issue title, or null
 blockedby	`"; "`-joined titles of open and closed blockers, or ""
+blockedbyopen	`"; "`-joined titles of open blockers, or ""
 status, priority, dimension, phase, standard, milestone	field values, keyed by the sanitized field name
 Never pipe this through `.items[]`. The root is `.[]`.
 
@@ -137,7 +138,7 @@ Exit codes: 0 success, 1 on unresolvable project or missing token scope.
 6.2 validate-project.sh
 bash
 ./scripts/validate-project.sh [project-num] [owner]
-Asserts that every item has a valid Dimension, Phase, Priority, Standard and Status; that epics are `Tracking`; that every story has a parent epic that exists in the project; that no title is duplicated; and that every blocked-by target is an item in the project.
+Asserts that every item has a valid Dimension, Phase, Priority, Standard and Status; that epics are `Tracking`; that every story has a parent epic that exists in the project; that no title is duplicated; and that every open blocked-by target is an item in the project (closed blockers are skipped).
 
 Prints `OK: N items, M epics, no drift` and exits 0, or lists every problem and exits 1.
 
@@ -543,7 +544,7 @@ The same procedure is packaged as the `capture-issue` skill (`.agents/skills/cap
 bash
 ./scripts/validate-project.sh
 ./scripts/fetch-items.sh | jq -r '
-  .[] | select(.status == "Ready" and (.blockedby // "") == "")
+  .[] | select(.status == "Ready" and (.blockedbyopen // "") == "")
       | [.priority, .title] | @tsv' | sort
 The second command lists every workable item in Ready — that is the sprint candidate set.
 

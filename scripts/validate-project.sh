@@ -85,7 +85,9 @@ for title in {t for t in titles if titles.count(t) > 1}:
     errors.append(f"duplicate title: {title}")
 
 for item in items:
-    for blocker in filter(None, (b.strip() for b in (item.get("blockedby") or "").split(";"))):
+    for blocker in filter(
+        None, (b.strip() for b in (item.get("blockedbyopen") or "").split(";"))
+    ):
         if blocker not in titles:
             errors.append(f'{item["title"]}: blocked by {blocker!r}, which is not an item in this project')
 
