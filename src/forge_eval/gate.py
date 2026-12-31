@@ -25,14 +25,6 @@ from typing import Any
 
 from . import RUBRICS, Evaluator, Sample, Score, evaluator_version
 
-# Chosen before the first recording, then left alone. Lowering a threshold to make
-# a run pass is how an evaluation gate stops meaning anything.
-DEFAULT_THRESHOLDS: dict[str, float] = {
-    "hallucination": 0.7,
-    "faithfulness": 0.7,
-    "relevance": 0.8,
-}
-
 
 class GateError(RuntimeError):
     """The gate cannot be evaluated (bad thresholds, missing metric)."""
