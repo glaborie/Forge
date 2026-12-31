@@ -164,7 +164,7 @@ To clear a relation: `gh issue edit <number> --remove-blocked-by <number>`. Ther
 6.5 forge_otel (Python package, not a script)
 `pyproject.toml` builds a wheel containing every package under `src/`; `forge_otel` has two entry points:
 
-`init_tracing(app, *, exporter=None, service_name="forge-agent")` — builds a `TracerProvider`, installs the inbound attribute middleware, and instruments FastAPI. Exports OTLP/HTTP when `FORGE_OTEL_ENDPOINT` is set or when an explicit `exporter` is passed; with neither, spans are created and dropped.
+`init_tracing(app, *, exporter=None, service_name="forge-agent")` — builds a `TracerProvider`, installs the inbound attribute middleware, instruments FastAPI, and enables `HTTPXClientInstrumentor` for outbound httpx requests. Each outbound request yields a CLIENT span carrying `http.request.method`, `url.full` and `http.response.status_code`; inside `llm_call()` it nests under the chat span and never infers `gen_ai.*` attributes. Exports OTLP/HTTP when `FORGE_OTEL_ENDPOINT` is set or when an explicit `exporter` is passed; with neither, spans are created and dropped.
 
 `llm_call(*, provider, model, prompt=None)` — context manager around the outbound provider call. Returns a handle whose `record_response(model=, input_tokens=, output_tokens=, completion=)` sets response model, token usage, content and cost. An exception inside the block sets span status ERROR and records the exception.
 

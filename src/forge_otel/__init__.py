@@ -22,6 +22,7 @@ from typing import Any
 from fastapi import FastAPI
 from opentelemetry import trace
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.metrics import Counter, Histogram
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetricReader
@@ -42,6 +43,7 @@ DEFAULT_PRICES: dict[str, tuple[float, float]] = {
 
 _provider: TracerProvider | None = None
 _metric_provider: MeterProvider | None = None
+_httpx_instrumentor: HTTPXClientInstrumentor | None = None
 _tokens: Counter | None = None
 _cost_metric: Counter | None = None
 _duration: Histogram | None = None
@@ -68,7 +70,13 @@ def init_tracing(
     Passing `exporter`/`metric_reader` takes precedence over FORGE_OTEL_ENDPOINT.
     With neither, spans and metrics are created but not exported.
     """
-    global _provider, _metric_provider, _tokens, _cost_metric, _duration, _calls
+    global _provider, _metric_provider, _httpx_instrumentor
+    global _tokens, _cost_metric, _duration, _calls
+
+    modes = {part.strip() for part in os.getenv("OTEL_SEMCONV_STABILITY_OPT_IN", "").split(",")}
+    if not modes & {"http", "http/dup"}:
+        modes.add("http")
+        os.environ["OTEL_SEMCONV_STABILITY_OPT_IN"] = ",".join(sorted(modes - {""}))
 
     resource = Resource.create({"service.name": service_name})
     provider = TracerProvider(resource=resource)
@@ -136,6 +144,10 @@ def init_tracing(
     # Added first so it runs inside the server span the instrumentor installs.
     app.add_middleware(_InboundAttributes)
     FastAPIInstrumentor.instrument_app(app, tracer_provider=provider)
+    if _httpx_instrumentor is not None:
+        _httpx_instrumentor.uninstrument()
+    _httpx_instrumentor = HTTPXClientInstrumentor()
+    _httpx_instrumentor.instrument(tracer_provider=provider)
     return provider
 
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import httpx
 import pytest
 from fake_upstream import app as upstream_app
 from fastapi import FastAPI
@@ -179,3 +180,48 @@ def test_llm_span_is_attributed_to_the_tenant() -> None:
     request(agent_client(exporter))
 
     assert spans_by_name(exporter)["chat gpt-4o-mini"].attributes["tenant.id"] == "acme"
+
+
+def test_outbound_httpx_is_traced_without_llm_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        httpx.HTTPTransport,
+        "handle_request",
+        lambda self, request: httpx.Response(200, json={"data": []}, request=request),
+    )
+    exporter = InMemorySpanExporter()
+    forge_otel.init_tracing(FastAPI(), exporter=exporter)
+    client = httpx.Client()
+
+    client.get("https://provider.test/v1/models")
+
+    spans = [span for span in exporter.get_finished_spans() if span.kind is SpanKind.CLIENT]
+    assert len(spans) == 1
+    span = spans[0]
+    assert span.attributes["http.request.method"] == "GET"
+    assert span.attributes["url.full"] == "https://provider.test/v1/models"
+    assert span.attributes["http.response.status_code"] == 200
+    assert not any(name.startswith("gen_ai.") for name in span.attributes)
+
+
+def test_outbound_httpx_nests_under_llm_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        httpx.HTTPTransport,
+        "handle_request",
+        lambda self, request: httpx.Response(200, json={"ok": True}, request=request),
+    )
+    exporter = InMemorySpanExporter()
+    forge_otel.init_tracing(FastAPI(), exporter=exporter)
+    client = httpx.Client()
+
+    with forge_otel.llm_call(provider="openai", model="gpt-4o-mini") as call:
+        client.post("https://provider.test/v1/chat/completions", json={})
+        call.record_response(model="gpt-4o-mini")
+
+    chat = spans_by_name(exporter)["chat gpt-4o-mini"]
+    client_span = next(
+        span for span in exporter.get_finished_spans() if span.kind is SpanKind.CLIENT
+    )
+    assert client_span.parent is not None
+    assert client_span.parent.span_id == chat.context.span_id
