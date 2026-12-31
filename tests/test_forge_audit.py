@@ -61,6 +61,29 @@ def test_deleting_a_record_breaks_the_chain(tmp_path: Path) -> None:
         log.verify()
 
 
+def test_deleting_the_last_record_fails_the_head_anchor(tmp_path: Path) -> None:
+    log = log_with(tmp_path, 2)
+    first = log.path.read_text().splitlines()[0]
+    log.path.write_text(first + "\n")
+
+    with pytest.raises(ValueError, match="head mismatch"):
+        log.verify()
+
+
+def test_deleting_all_records_fails_the_head_anchor(tmp_path: Path) -> None:
+    log = log_with(tmp_path, 2)
+    log.path.write_text("")
+
+    with pytest.raises(ValueError, match="head mismatch"):
+        log.verify()
+
+
+def test_head_anchor_tracks_the_last_hash(tmp_path: Path) -> None:
+    log = log_with(tmp_path, 1)
+
+    assert log.head_path.read_text().strip() == log.entries()[0].hash
+
+
 def test_appends_after_reopening_the_file(tmp_path: Path) -> None:
     path = tmp_path / "audit.jsonl"
     first = AuditLog(path)

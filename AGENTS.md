@@ -225,7 +225,7 @@ log.to_json("export.json")
 
 `input_text` is hashed with SHA-256 and never stored. Records carry `timestamp, input_hash, policy, action, reason, request_id, tenant_id, prev, hash` — the first five are A3's contracted fields, the rest are correlation and chain state.
 
-The guarantee is **tamper-evident, not tamper-proof**: `verify()` detects modification, but anyone with the file can rewrite the whole chain. Real immutability needs WORM storage or shipping each batch to an append-only sink, which is infrastructure this repo does not have. Say so before claiming immutability to an auditor.
+Each append also updates the `<path>.head` sidecar to the newest hash, and `verify()` checks the final hash against it, so removing trailing records or emptying the file raises. The guarantee is **tamper-evident, not tamper-proof**: `verify()` detects modification and tail removal only while the sidecar is intact; anyone with both files can rewrite the chain. Real immutability needs WORM storage or shipping each batch to an append-only sink, which is infrastructure this repo does not have. Say so before claiming immutability to an auditor.
 
 6.8 new-issue.sh
 ```
