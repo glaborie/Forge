@@ -489,9 +489,9 @@ There is no batch runner and no aggregation on purpose: C3 is the CI gate and it
 The run pins more than its scores:
 
 - `dataset_hash` — editing `golden.json` without re-recording fails the gate.
-- `rubrics` — the version of each rubric (model, text, template) that produced its scores, so editing a rubric also fails the gate rather than leaving a green run measured with a different instrument.
+- `rubrics` — the version of each rubric (model, text, template) that produced its scores, with a pin required for every scored metric and each score's version matching the current rubric, so editing a rubric also fails the gate rather than leaving a green run measured with a different instrument.
 
-A run missing either pin fails as `unpinned`, never as a pass by omission: a snapshot from before pinning existed cannot say what produced its numbers. This is the same rule as `unspecified` in H6 — absent evidence is not a pass.
+A run missing any pin fails as `unpinned`, never as a pass by omission: a snapshot from before pinning existed cannot say what produced its numbers. This is the same rule as `unspecified` in H6 — absent evidence is not a pass.
 
 `evaluation/thresholds.json` was chosen before the first recording (0.7 hallucination, 0.7 faithfulness, 0.8 relevance) and is not tuned to the result. Lowering a threshold to make a run pass is how an evaluation gate stops meaning anything; when a run fails, the fix is a better system or a re-recorded baseline.
 
