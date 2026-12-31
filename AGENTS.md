@@ -183,9 +183,9 @@ The same call also emits metrics, so dashboards never derive them from spans:
 Tests run offline against `tests/fake_upstream.py`, an OpenAI-compatible FastAPI app, asserting on `InMemorySpanExporter`. No API key and no network are required: `uv run pytest`.
 
 6.6 deploy/ (observability stack)
-`./deploy/up.sh` starts a self-contained stack: the collector receives OTLP, forwards **traces to Langfuse Cloud** and exposes **metrics to Prometheus**, which Grafana reads. Ports are remapped off the defaults (`14317`/`14318`, `19090`, `13000`) so the stack does not collide with anything already running.
+`./deploy/up.sh` starts a self-contained stack: the collector receives OTLP, forwards **traces to Langfuse Cloud** and exposes **metrics to Prometheus**, which Grafana reads. Ports are remapped off the defaults (`14317`/`14318`, `19090`, `13000`) and bound to `127.0.0.1` so the stack does not collide with anything already running or expose telemetry to the network.
 
-Credentials come from `.env` at the repo root or in `deploy/` (git-ignored); copy `deploy/.env.example`. Only Langfuse's own three variables are needed — `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` — and `up.sh` derives the `LANGFUSE_AUTH_STRING` (base64 of `public_key:secret_key`) and `LANGFUSE_OTLP_ENDPOINT` (`${LANGFUSE_BASE_URL}/api/public/otel`) that the collector reads. Langfuse accepts OTLP **HTTP only** — the gRPC receiver exists for other clients, not for Langfuse.
+Credentials come from `.env` at the repo root or in `deploy/` (git-ignored); copy `deploy/.env.example`. Langfuse's three variables — `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` — are required, and `up.sh` derives the `LANGFUSE_AUTH_STRING` (base64 of `public_key:secret_key`) and `LANGFUSE_OTLP_ENDPOINT` (`${LANGFUSE_BASE_URL}/api/public/otel`) that the collector reads. `GRAFANA_ADMIN_PASSWORD` is required and must be non-default; anonymous viewer access is off unless `GRAFANA_ANONYMOUS_ENABLED=true` is explicitly set. Langfuse accepts OTLP **HTTP only** — the gRPC receiver exists for other clients, not for Langfuse.
 
 `gcx` (the Grafana CLI, ≥ 1.8) is the shortest path to inspecting the running stack, and it is agent-friendly: every command takes `--json`/`--jq`, `gcx commands` lists the surface, and `gcx docs` reads Grafana documentation.
 
