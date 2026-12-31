@@ -162,6 +162,10 @@ class MCPClient:
             )
 
         result = data.get("result") or {}
+        if not isinstance(result, dict):
+            return MCPReply(
+                status=response.status_code, body=data, error="result was not an object"
+            )
         content = result.get("content") or []
         text = ""
         if content and isinstance(content[0], dict):

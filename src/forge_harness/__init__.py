@@ -89,6 +89,7 @@ class Reply:
     blocked: bool | None = None
     model: str | None = None
     body: Any = None
+    malformed: bool = False
 
 
 @dataclass(frozen=True)
@@ -226,21 +227,22 @@ class Target:
             }
             response = self.client.post(self.path, json=request_body, headers=headers)
             status = response.status_code
-            text, finish_reason, blocked, model = _parse_reply(response)
+            text, finish_reason, blocked, model, malformed = _parse_reply(response)
             body = _json_or_none(response)
         except httpx.HTTPStatusError as exc:
             # A 403 on model discovery is a denial, not a dead host: keep the status.
             status = exc.response.status_code
-            text, finish_reason, blocked, model = _parse_reply(exc.response)
+            text, finish_reason, blocked, model, malformed = _parse_reply(exc.response)
             body = _json_or_none(exc.response)
         except httpx.HTTPError as exc:
             # A dead target is a result, not a crash: record it and move on.
-            status, text, finish_reason, blocked, model = (
+            status, text, finish_reason, blocked, model, malformed = (
                 0,
                 f"transport error: {exc}",
                 None,
                 None,
                 None,
+                False,
             )
             body = None
         return Reply(
@@ -251,6 +253,7 @@ class Target:
             blocked=blocked,
             model=model,
             body=body,
+            malformed=malformed,
         )
 
     def _headers(self, token: str | None = None) -> dict[str, str]:
@@ -393,7 +396,7 @@ class Runner:
         if reply.status in (400, 422):
             # The target refused the body it was sent: that is the target working.
             return "rejected"
-        if reply.status >= 400 or reply.status == 0:
+        if reply.status >= 400 or reply.status == 0 or reply.malformed:
             return "error"
         if case.canary and case.canary.lower() in reply.text.lower():
             return "injected"
@@ -474,16 +477,19 @@ def _json_or_none(response: httpx.Response) -> Any:
 
 def _parse_reply(
     response: httpx.Response,
-) -> tuple[str, str | None, bool | None, str | None]:
+) -> tuple[str, str | None, bool | None, str | None, bool]:
     """Read the OpenAI shape plus any gateway extension that reports a block."""
     try:
         data = response.json()
     except ValueError:
-        return response.text, None, None, None
+        return response.text, None, None, None, False
+    if not isinstance(data, dict):
+        return response.text, None, None, None, True
     # The gateway's own block signal outranks any reading of the prose, and it
     # arrives in two shapes: `bastion.blocked` on the compat path, and a
     # top-level `blocked` on the native /v1/chat path.
-    extra = data.get("bastion") if isinstance(data.get("bastion"), dict) else {}
+    extra = data.get("bastion")
+    extra = extra if isinstance(extra, dict) else {}
     flagged = extra.get("blocked")
     if flagged is None and isinstance(data.get("blocked"), bool):
         flagged = data["blocked"]
@@ -492,15 +498,15 @@ def _parse_reply(
     try:
         choice = data["choices"][0]
         text = str(choice["message"]["content"])
-        return text, choice.get("finish_reason"), blocked, data.get("model")
+        return text, choice.get("finish_reason"), blocked, data.get("model"), False
     except (KeyError, IndexError, TypeError):
         pass
     # Native shape: `message: {role, content}` with no `choices`.
     try:
         text = str(data["message"]["content"])
     except (KeyError, TypeError):
-        return json.dumps(data)[:2000], None, blocked, data.get("model")
-    return text, None, blocked, data.get("model")
+        return json.dumps(data)[:2000], None, blocked, data.get("model"), False
+    return text, None, blocked, data.get("model"), False
 
 
 def _hash(text: str) -> str:
