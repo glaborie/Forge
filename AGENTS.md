@@ -237,7 +237,7 @@ Each append also updates the `<path>.head` sidecar to the newest hash, and `veri
 ```
 Validates the epic and milestone before creating anything, then creates the issue, waits for the project's auto-add workflow (falling back to `item-add`), sets Dimension/Phase/Priority/Standard, sets the repository milestone, attaches the issue to its epic as a sub-issue, and runs `validate-project.sh`.
 
-Rejects any value outside the MATRIX.md §8 vocabulary or an unknown epic/milestone before writing anything. `--dry-run` prints the resolved values and exits without writing.
+Reads the standard vocabulary from MATRIX.md §8 through `forge_compliance.vocabulary()` and rejects any value outside it, or an unknown epic/milestone, before writing anything. `--dry-run` prints the resolved values and exits without writing.
 
 Exit codes: 0 on success including a clean validation, 1 on bad input, an unknown epic, or a board that fails validation.
 

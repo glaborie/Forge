@@ -46,17 +46,17 @@ done
 [[ -f "$BODY_FILE" ]] || { echo "no such body file: $BODY_FILE" >&2; exit 1; }
 
 # Vocabulary in one place: MATRIX.md §8 plus the sentinel for framework-internal work.
-python3 - "$DIMENSION" "$PHASE" "$PRIORITY" "$STANDARD" <<'PY'
+PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}" \
+python3 - "$ROOT/MATRIX.md" "$DIMENSION" "$PHASE" "$PRIORITY" "$STANDARD" <<'PY'
 import sys
-dimension, phase, priority, standard = sys.argv[1:5]
+from forge_compliance import vocabulary
+
+matrix, dimension, phase, priority, standard = sys.argv[1:6]
 allowed = {
     "dimension": {"Functional", "Security", "Operational", "Temporal", "Cross-cutting"},
     "phase": {"Baseline", "Guardrails", "Evaluation", "Red Teaming", "Continuous Improvement"},
     "priority": {"P0", "P1", "P2", "P3"},
-    "standard": {
-        "NIST AI RMF", "NIST AI 800-3", "ISO/IEC 42001", "ISO/IEC 42119-8",
-        "OWASP LLM Top 10", "Google SAIF", "CSA AICM", "ENISA FAICP", "EU AI Act", "N/A",
-    },
+    "standard": set(vocabulary(matrix)) | {"N/A"},
 }
 problems = [f"{name}={value!r} not allowed" for name, value in
             (("dimension", dimension), ("phase", phase), ("priority", priority))
