@@ -49,7 +49,8 @@ text
     ├── ci.yml                      ← ruff, mypy, pytest, the evaluation gate
     ├── evaluation-nightly.yml      ← scores a live model nightly
     ├── project-automation.yml      ← branch naming → Status
-    └── project-board.yml           ← branch naming → Status
+    ├── project-board.yml           ← branch naming → Status
+    └── opencode.yml                ← trusted-author /opencode assistant
 
 3. Prerequisites
 Requirement	Why	How to verify
