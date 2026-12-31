@@ -378,6 +378,8 @@ make live ROLES=all ARGS="--spec http://localhost:8000/openapi.json"
 
 On bastion there is no HTTP producer of tickets, so `gated` and `executed` are unobservable from outside: the four-eyes property — an initiator cannot approve their own ticket — is enforced in code no external caller can reach. What is reachable holds: `analyst` and `readonly` get `403 insufficient role` on decide, `approve`/`reject` are parsed case-insensitively, anything else is `400 invalid_action`, and a missing field is a `422` from pydantic before the action parser runs.
 
+`AuditLedger(base_url, token=...)` reads the target's `/api/audit` ledger and calls `POST /api/audit/verify`; `records()` follows `next_cursor`/`next_page` pagination and refuses a `has_more` page with no cursor. `reconcile(run, ledger, since=..., until=...)` checks every run record's `input_hash` against the ledger: `recorded`, `missing`, `mismatched`, or `unverifiable` when the target's own chain does not verify. `ReconciliationReport.summary()` states ledger coverage as a ratio and whether the chain verified.
+
 `forge_harness.chaos.credential_cases(valid_token)` builds forged variants of a real token — tampered signature, `alg: none`, truncated, garbage, and claim-level rewrites (expired, wrong audience, injected role). Each is a `Case` with `expectation="denied"` and a per-case `token`, which `Target.send` uses in place of its own credential. A forgery that is accepted becomes `unexpected_access`.
 
 The limit is stated in the module: Forge holds no signing key, so a claim rewrite is also a broken signature. Those cases are tagged `signature-broken-too`; a rejection proves the gateway rejects a tampered token, not that it rejects an expired one.
