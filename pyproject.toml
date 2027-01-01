@@ -24,6 +24,7 @@ packages = [
     "src/forge_audit",
     "src/forge_compliance",
     "src/forge_datasets",
+    "src/forge_drift",
     "src/forge_eval",
     "src/forge_guard",
     "src/forge_harness",

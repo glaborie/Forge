@@ -32,6 +32,7 @@ text
 ├── src/forge_harness/              ← H1 inject / record / label
 ├── src/forge_compliance/           ← G1 framework selection and evidence index
 ├── src/forge_datasets/             ← B1 golden datasets: CSV/JSON, versioning
+├── src/forge_drift/                ← F1 input and embedding drift detection
 ├── src/forge_eval/                 ← C1 LLM-as-judge evaluators; C3 threshold gate
 ├── evaluation/                     ← golden dataset, thresholds, recorded run
 ├── src/forge_resilience/           ← E1 circuit breaker for outbound model calls
@@ -505,6 +506,11 @@ A run missing any pin fails as `unpinned`, never as a pass by omission: a snapsh
 An unreachable target aborts a recording with exit 2 instead of scoring the transport error as the model's answer. "The model got worse" and "we could not reach the model" are different findings, and only one is about the model; a low score from a dead host would be a fabricated regression. A blocked answer (200 with a content filter) is still scored, because the gateway did respond.
 
 Baseline as recorded: hallucination 0.89, faithfulness 0.89, relevance 1.00 over 9 cases. The two 0.89s come from one case, `unknown-policy`, whose context does not contain the answer — the target invented a late-payment penalty rather than saying the context does not cover it. That case exists so the baseline is not a wall of 1.00s that only a total collapse could disturb; it is also what showed the faithfulness rubric was too lenient, since it originally scored the same invented answer 1.00.
+
+6.16 forge_drift (Python package, not a script)
+`DriftDetector(reference_window=100, threshold=0.2, method="psi", bins=10, alert=None)` compares current `TraceSample` values or embeddings against the last `reference_window` reference samples. `fit(samples)` validates and stores the reference; `check(samples)` returns a `DriftReport` with `score`, `drifted`, `reference_size`, `current_size` and `affected_trace_ids` (values outside the reference range, or embeddings whose cosine distance from the reference centroid exceeds the threshold). On a breach `drifted` is true and the optional `alert` callback receives the report.
+
+Methods: `psi` and `ks` operate on scalar `TraceSample.value`; `embedding` uses centroid cosine distance over `TraceSample.embedding`. The same math is exported as `psi(...)`, `ks(...)` and `embedding_distance(...)`; missing, mismatched or non-finite samples raise `DriftError`.
 
 7. Known API gotchas
 Each of these has already cost time in this repository. Do not re-discover them.
