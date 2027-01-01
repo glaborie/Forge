@@ -1,4 +1,8 @@
-"""Append-only audit log for guardrail decisions.
+"""Append-only audit log for guardrail decisions, plus the model/evaluation trail.
+
+`AuditLog` records guardrail decisions. `AuditTrail` uses the same hash chain and
+head anchor for model changes, evaluation results and incidents, with filters
+and exports by model version, date range and dimension.
 
 Each record is one JSON line on disk. Records are hash-chained: every entry
 carries the hash of its predecessor, so deleting, reordering or editing a line
@@ -175,3 +179,8 @@ class AuditLog:
 def _digest(record: dict[str, Any]) -> str:
     canonical = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(canonical).hexdigest()
+
+
+from .trail import AuditTrail as AuditTrail
+from .trail import TrailEntry as TrailEntry
+from .trail import TrailKind as TrailKind
