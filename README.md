@@ -84,7 +84,9 @@ make gate                                  # re-checks the recorded run against 
 The run pins the dataset hash and the version of every rubric that scored it, so
 editing `evaluation/golden.json` or a rubric without re-recording fails the gate
 as `unpinned`. Current baseline: hallucination 0.89, faithfulness 0.89,
-relevance 1.00 over 9 cases.
+relevance 1.00 over 9 cases. Live runs compare against that baseline with a
+0.12 tolerance band (`--baseline evaluation/run.json --tolerance 0.12`), so one
+flipped judge case does not fail the gate on its own.
 
 ## Observability stack
 

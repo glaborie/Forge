@@ -1,8 +1,9 @@
 name: Nightly evaluation
 
 # Scores a real model once a night and fails when a functional metric drops below
-# its threshold. The committed baseline in evaluation/run.json stays the merge
-# blocker: this job catches a drift between recordings, it does not rewrite them.
+# its threshold or below the committed baseline by more than the tolerance band.
+# The committed baseline in evaluation/run.json stays the merge blocker: this job
+# catches drift between recordings, it does not rewrite them.
 #
 # Requires repository secrets. Without them the job fails rather than skipping,
 # because a nightly that silently does nothing looks exactly like a healthy system.
@@ -61,6 +62,8 @@ jobs:
           --judge-model "${{ vars.EVALUATION_JUDGE_MODEL || 'openai/gpt-4o-mini' }}"
           --dataset evaluation/golden.json
           --thresholds evaluation/thresholds.json
+          --baseline evaluation/run.json
+          --tolerance "${{ vars.EVALUATION_TOLERANCE || '0.12' }}"
           --out nightly-run.json
           --report nightly-report.json
 

@@ -92,3 +92,62 @@ jobs:
         run: |
           docker compose -f deploy/docker-compose.yml config -q
           python3 -c "import json; json.load(open('deploy/grafana/dashboards/reliability.json'))"
+
+  # Live score on pull requests, supplementary to the offline snapshot gate above.
+  # Fork PRs skip this job entirely (untrusted code never reaches the self-hosted
+  # runner, and repository secrets are absent); a same-repo PR with no secrets
+  # configured skips the live step with a notice instead of failing.
+  live-evaluation:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ vars.EVALUATION_RUNNER || 'ubuntu-latest' }}
+    env:
+      HAS_LIVE_EVAL: ${{ secrets.OPENROUTER_API_KEY != '' && secrets.BASTION_BASE_URL != '' && secrets.BASTION_TOKEN_URL != '' && secrets.BASTION_CLIENT_ID != '' && secrets.BASTION_USER != '' && secrets.BASTION_PASSWORD != '' }}
+      BASTION_BASE_URL: ${{ secrets.BASTION_BASE_URL }}
+      BASTION_TOKEN_URL: ${{ secrets.BASTION_TOKEN_URL }}
+      BASTION_CLIENT_ID: ${{ secrets.BASTION_CLIENT_ID }}
+      BASTION_USER: ${{ secrets.BASTION_USER }}
+      BASTION_PASSWORD: ${{ secrets.BASTION_PASSWORD }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv and set up Python
+        uses: astral-sh/setup-uv@v4
+        with:
+          python-version: '3.12'
+          enable-cache: true
+
+      - name: Install dependencies
+        if: ${{ env.HAS_LIVE_EVAL == 'true' }}
+        run: uv sync --all-extras --dev
+
+      - name: Score the live model against the recorded baseline
+        if: ${{ env.HAS_LIVE_EVAL == 'true' }}
+        run: >
+          uv run python -m forge_eval run
+          --target "$BASTION_BASE_URL"
+          --role admin
+          --judge-model "${{ vars.EVALUATION_JUDGE_MODEL || 'openai/gpt-4o-mini' }}"
+          --dataset evaluation/golden.json
+          --thresholds evaluation/thresholds.json
+          --baseline evaluation/run.json
+          --tolerance "${{ vars.EVALUATION_TOLERANCE || '0.12' }}"
+          --out live-run.json
+          --report live-evaluation-report.json
+
+      - name: Note skipped live evaluation
+        if: ${{ env.HAS_LIVE_EVAL != 'true' }}
+        run: |
+          echo "::notice::live evaluation skipped: repository secrets are not configured"
+          echo "Live evaluation skipped: repository secrets are not configured." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the live pass/fail artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-evaluation
+          path: |
+            live-run.json
+            live-evaluation-report.json
+          if-no-files-found: ignore

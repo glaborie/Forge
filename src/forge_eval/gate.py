@@ -1,9 +1,10 @@
 """Functional evaluation gate: per-metric rates over a recorded run, against thresholds.
 
-CI cannot reach a live model, so the gate is offline. `make eval` records answers
-and judge scores into a run file, the run file is committed, and CI re-derives the
-rates from it. A gate that re-judged live would either spend money on every pull
-request or silently skip on forks, and a gate that skips is not a gate.
+The merge gate is offline and deterministic: `make eval` records answers and judge
+scores into a run file, the run file is committed, and CI re-derives the rates from
+it. Live scoring runs nightly and on same-repo PRs when secrets are configured,
+comparing against that recorded baseline with a tolerance band so a single
+nondeterministic judge flip does not fail the build.
 
 The recorded run carries the dataset's content hash. Editing the dataset without
 re-recording fails the gate, because a snapshot that keeps passing after the
@@ -57,10 +58,18 @@ class MetricSummary:
     ci_low: float = 0.0
     ci_high: float = 0.0
     ci_level: float = CONFIDENCE_LEVEL
+    baseline: float | None = None
+    tolerance: float | None = None
+
+    @property
+    def drifted(self) -> bool:
+        if self.baseline is None:
+            return False
+        return self.mean < self.baseline - (self.tolerance or 0.0)
 
     @property
     def passed(self) -> bool:
-        return self.samples > 0 and self.mean >= self.minimum
+        return self.samples > 0 and self.mean >= self.minimum and not self.drifted
 
     @property
     def sample_size(self) -> int:
@@ -94,6 +103,8 @@ def _metric_from_dict(metric: dict[str, Any]) -> MetricSummary:
         ci_low=ci_low,
         ci_high=ci_high,
         ci_level=float(metric.get("ci_level", CONFIDENCE_LEVEL)),
+        baseline=float(metric["baseline"]) if metric.get("baseline") is not None else None,
+        tolerance=float(metric["tolerance"]) if metric.get("tolerance") is not None else None,
     )
 
 
@@ -133,6 +144,8 @@ class Report:
     stale_rubrics: list[str] = field(default_factory=list)
     unpinned: bool = False
     override: ApprovalRecord | None = None
+    tolerance: float = 0.0
+    missing_baseline: list[str] = field(default_factory=list)
 
     @property
     def dataset_changed(self) -> bool:
@@ -147,12 +160,17 @@ class Report:
         return [metric.metric for metric in self.metrics if not metric.passed]
 
     @property
+    def drifted(self) -> list[str]:
+        return [metric.metric for metric in self.metrics if metric.drifted]
+
+    @property
     def passed(self) -> bool:
         return (
             not self.dataset_changed
             and not self.stale_rubrics
             and not self.unpinned
             and not self.failed
+            and not self.missing_baseline
         )
 
     @property
@@ -164,6 +182,7 @@ class Report:
         data["passed"] = self.passed
         data["accepted"] = self.accepted
         data["failed"] = self.failed
+        data["drifted"] = self.drifted
         data["dataset_changed"] = self.dataset_changed
         data["sample_size"] = self.sample_size
         data["confidence_level"] = CONFIDENCE_LEVEL
@@ -191,6 +210,8 @@ class Report:
             stale_rubrics=[str(name) for name in data.get("stale_rubrics", [])],
             unpinned=bool(data.get("unpinned", False)),
             override=ApprovalRecord(**override) if isinstance(override, dict) else None,
+            tolerance=float(data.get("tolerance", 0.0)),
+            missing_baseline=[str(name) for name in data.get("missing_baseline", [])],
         )
 
     def save(self, path: str | Path) -> None:
@@ -226,6 +247,13 @@ class Report:
             )
         if self.unpinned:
             lines.append("run carries no rubric versions, so its scores cannot be trusted")
+        if any(metric.baseline is not None for metric in self.metrics):
+            lines.append(
+                f"baseline drift tolerance {self.tolerance:.2f}; "
+                f"drifted: {', '.join(self.drifted) or 'none'}"
+            )
+        if self.missing_baseline:
+            lines.append(f"no baseline score for: {', '.join(self.missing_baseline)}")
         if self.override is not None:
             lines.append(
                 f"override approved by {self.override.approved_by} "
@@ -365,23 +393,53 @@ def record(
     )
 
 
-def summarize(run: RecordedRun, thresholds: dict[str, float], *, dataset_hash: str) -> Report:
-    if not thresholds:
-        raise GateError("no thresholds configured")
-
+def _means(run: RecordedRun) -> tuple[dict[str, list[float]], dict[str, str]]:
     values: dict[str, list[float]] = {}
     versions: dict[str, str] = {}
     for case in run.cases:
         for score in case.scores:
             values.setdefault(score.metric, []).append(score.value)
             versions.setdefault(score.metric, score.version)
+    return values, versions
+
+
+def summarize(
+    run: RecordedRun,
+    thresholds: dict[str, float],
+    *,
+    dataset_hash: str,
+    baseline: RecordedRun | None = None,
+    tolerance: float = 0.0,
+) -> Report:
+    if not thresholds:
+        raise GateError("no thresholds configured")
+    if tolerance < 0:
+        raise GateError("tolerance must be non-negative")
+
+    values, versions = _means(run)
+    baseline_values = _means(baseline)[0] if baseline is not None else {}
 
     metrics = []
+    missing_baseline: list[str] = []
     for metric, minimum in thresholds.items():
         observed = values.get(metric)
+        base_series = baseline_values.get(metric)
+        baseline_mean = sum(base_series) / len(base_series) if base_series else None
+        if baseline is not None and baseline_mean is None:
+            missing_baseline.append(metric)
         if not observed:
             # A threshold for a metric nobody scored must fail: silence is not a pass.
-            metrics.append(MetricSummary(metric, 0.0, 0, minimum, ""))
+            metrics.append(
+                MetricSummary(
+                    metric,
+                    0.0,
+                    0,
+                    minimum,
+                    "",
+                    baseline=baseline_mean,
+                    tolerance=tolerance if baseline is not None else None,
+                )
+            )
             continue
         ci_low, ci_high = wilson_interval(observed)
         metrics.append(
@@ -393,6 +451,8 @@ def summarize(run: RecordedRun, thresholds: dict[str, float], *, dataset_hash: s
                 version=versions.get(metric, ""),
                 ci_low=ci_low,
                 ci_high=ci_high,
+                baseline=baseline_mean,
+                tolerance=tolerance if baseline is not None else None,
             )
         )
     scored = {score.metric for case in run.cases for score in case.scores}
@@ -409,6 +469,8 @@ def summarize(run: RecordedRun, thresholds: dict[str, float], *, dataset_hash: s
         unpinned=not run.judge_model
         or not run.rubrics
         or any(not run.rubrics.get(metric) for metric in scored),
+        tolerance=tolerance,
+        missing_baseline=sorted(missing_baseline),
     )
 
 

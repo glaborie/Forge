@@ -515,6 +515,72 @@ def test_a_case_without_context_is_sent_as_the_bare_question() -> None:
     assert prompt_for(GoldenCase(id="c", input="Hi", expected="-")) == "Hi"
 
 
+def test_a_drop_within_tolerance_absorbs_one_flipped_case() -> None:
+    """One nondeterministic judge flip (1/9) must not make the live gate flaky."""
+    baseline = run_of(
+        {"hallucination": [1.0] * 8 + [0.0], "faithfulness": [1.0] * 9, "relevance": [1.0] * 9}
+    )
+    live = run_of(
+        {"hallucination": [1.0] * 7 + [0.0, 0.0], "faithfulness": [1.0] * 9, "relevance": [1.0] * 9}
+    )
+
+    report = gate.summarize(live, THRESHOLDS, dataset_hash="abc", baseline=baseline, tolerance=0.12)
+
+    assert report.passed
+    assert report.drifted == []
+    assert report.metrics[0].baseline == pytest.approx(8 / 9)
+
+
+def test_a_drop_beyond_tolerance_fails_even_above_the_floor() -> None:
+    baseline = run_of(
+        {"hallucination": [1.0] * 3, "faithfulness": [1.0] * 3, "relevance": [1.0] * 3}
+    )
+    live = run_of({"hallucination": [0.78] * 3, "faithfulness": [1.0] * 3, "relevance": [1.0] * 3})
+
+    report = gate.summarize(live, THRESHOLDS, dataset_hash="abc", baseline=baseline, tolerance=0.12)
+
+    assert report.failed == ["hallucination"]
+    assert report.drifted == ["hallucination"]
+    assert "baseline drift" in report.render()
+
+
+def test_a_baseline_without_a_metric_fails_rather_than_passing_silently() -> None:
+    baseline = run_of({"hallucination": [1.0], "relevance": [1.0]})
+    live = run_of({"hallucination": [1.0], "faithfulness": [1.0], "relevance": [1.0]})
+
+    report = gate.summarize(live, THRESHOLDS, dataset_hash="abc", baseline=baseline)
+
+    assert report.missing_baseline == ["faithfulness"]
+    assert not report.passed
+    assert "no baseline score" in report.render()
+
+
+def test_a_negative_tolerance_is_rejected() -> None:
+    with pytest.raises(gate.GateError):
+        gate.summarize(
+            run_of({"hallucination": [1.0]}), THRESHOLDS, dataset_hash="abc", tolerance=-0.1
+        )
+
+
+def test_the_report_with_a_baseline_round_trips(tmp_path: Path) -> None:
+    baseline = run_of({"hallucination": [1.0]})
+    report = gate.summarize(
+        run_of({"hallucination": [0.95]}),
+        {"hallucination": 0.7},
+        dataset_hash="abc",
+        baseline=baseline,
+        tolerance=0.12,
+    )
+    path = tmp_path / "report.json"
+
+    report.save(path)
+    loaded = gate.Report.load(path)
+
+    assert loaded.tolerance == 0.12
+    assert loaded.metrics[0].baseline == 1.0
+    assert json.loads(path.read_text())["drifted"] == []
+
+
 def _thresholds(tmp_path: Path) -> Path:
     path = tmp_path / "thresholds.json"
     path.write_text(json.dumps(THRESHOLDS))
