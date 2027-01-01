@@ -36,6 +36,8 @@ text
 ├── src/forge_eval/                 ← C1 LLM-as-judge evaluators; C3 threshold gate
 ├── evaluation/                     ← golden dataset, thresholds, recorded run
 ├── src/forge_resilience/           ← E1 circuit breaker for outbound model calls
+├── src/forge_rollout/              ← F2 canary routing and automatic rollback
+├── docs/adr/, docs/runbook/        ← decision records and operator runbooks
 ├── harness/corpus/                 ← labelled adversarial cases; mcp.json tool calls
 ├── tests/                          ← pytest suite + mock upstream
 ├── deploy/                         ← A2 stack: collector, Prometheus, Grafana
@@ -560,6 +562,11 @@ Baseline as recorded: hallucination 0.89, faithfulness 0.89, relevance 1.00 over
 `AnomalyDetector(min_baseline=10, latency_factor=1.5, error_rate_delta=0.05, alert=None)` learns per-endpoint P95 latency and error-rate baselines with `fit(ObservedRequest(trace_id, endpoint, latency_ms, error=))`, then `check(requests)` returns `AnomalyAlert`s for latency P95 above `baseline * latency_factor` or error rate above `baseline + error_rate_delta`, each linking the offending `trace_ids`; `baselines`/`baseline(endpoint)` expose the learned values.
 
 Methods: `psi` and `ks` operate on scalar `TraceSample.value`; `embedding` uses centroid cosine distance over `TraceSample.embedding`. The same math is exported as `psi(...)`, `ks(...)` and `embedding_distance(...)`; missing, mismatched or non-finite samples raise `DriftError`.
+
+6.17 forge_rollout (Python package, not a script)
+`CanaryRollout(stable=, candidate=, policy=CanaryPolicy(canary_percentage=, functional=, security=, operational=), audit=AuditTrail(...))` routes a configurable percentage of traffic to the candidate and rolls back automatically on a reliability threshold breach. `route(unit_id)` is deterministic per unit and candidate (sha256 bucket), so the same unit does not flip between versions on retries; after rollback every unit routes to `stable`, after `promote()` every unit routes to `candidate`.
+
+Each dimension maps metric names to `Threshold(minimum=, maximum=)`. `evaluate(metrics)` takes `{"functional": {"hallucination": 0.9}, "security": {...}, "operational": {...}}`, returns an `Evaluation(breaches, rolled_back)` and rolls back on any breach. A **missing or non-finite metric is a breach**, because silence is not a pass. The first rollback records one `incident` in the audit trail with `model_version=stable`, `dimension` set to the breached dimensions, `artifact=candidate` and a summary naming every breach; repeated `evaluate()` calls do not audit twice. `promote()` records a `model_change`; promoting after rollback raises `RolloutError`. Invalid percentages, empty policies, bad thresholds and empty unit ids raise `RolloutError` (`ValueError`). The package decides routing and rollback state; the gateway applies the returned version and the deployment system performs the swap. MATRIX §F2 and `tests/test_forge_rollout.py` are the contract.
 
 7. Known API gotchas
 Each of these has already cost time in this repository. Do not re-discover them.

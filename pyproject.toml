@@ -31,6 +31,7 @@ packages = [
     "src/forge_harness",
     "src/forge_otel",
     "src/forge_resilience",
+    "src/forge_rollout",
 ]
 
 [tool.ruff]
