@@ -142,3 +142,13 @@ def test_a_framework_outside_the_vocabulary_is_rejected() -> None:
     assert result.returncode == 1
     assert "not a Standard identifier: GDPR" in result.stderr
     assert "Swiss FADP" in result.stderr
+
+
+def test_owasp_report_is_exported_from_the_same_script() -> None:
+    result = run("--owasp")
+
+    assert result.returncode == 0
+    assert result.stdout.startswith("# OWASP LLM Top 10 evidence report")
+    assert "LLM01" in result.stdout and "LLM10" in result.stdout
+    assert "## Missing categories" in result.stdout
+    assert "LLM02" in result.stdout and "covered" in result.stdout

@@ -12,11 +12,15 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 _SECTION = "## 8. Appendix"
 _ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|")
+_OWASP_SECTION = "### 6.4 Detail: OWASP LLM Top 10"
+_OWASP_ROW = re.compile(r"^\|\s*(LLM\d{2})\s*\|\s*([^|]+?)\s*\|\s*(.*?)\s*\|")
+_STORY_CODE = re.compile(r"^([A-Z]\d+)\b")
 
 
 class UnknownFramework(ValueError):
@@ -46,6 +50,111 @@ def vocabulary(matrix_path: str | Path) -> tuple[str, ...]:
             if match:
                 identifiers.append(match.group(1))
     return tuple(identifiers)
+
+
+@dataclass(frozen=True)
+class OwaspCategory:
+    id: str
+    risk: str
+    control_text: str
+    controls: tuple[str, ...]
+
+
+def owasp_categories(matrix_path: str | Path) -> tuple[OwaspCategory, ...]:
+    """Read the §6.4 OWASP mapping, the one home for risk-to-control pairs."""
+    categories: list[OwaspCategory] = []
+    inside = False
+    for line in Path(matrix_path).read_text(encoding="utf-8").splitlines():
+        if line.startswith(_OWASP_SECTION):
+            inside = True
+            continue
+        if inside and line.startswith(("### ", "## ")):
+            break
+        if not inside:
+            continue
+        match = _OWASP_ROW.match(line)
+        if match:
+            control_text = match.group(3).strip()
+            categories.append(
+                OwaspCategory(
+                    match.group(1),
+                    match.group(2).strip(),
+                    control_text,
+                    tuple(re.findall(r"`([A-Z]\d+)`", control_text)),
+                )
+            )
+    return tuple(categories)
+
+
+def build_owasp_report(items: Iterable[dict[str, Any]], matrix_path: str | Path) -> str:
+    """Markdown report mapping security controls to every OWASP LLM Top 10 category."""
+    categories = owasp_categories(matrix_path)
+    stories: dict[str, list[dict[str, Any]]] = {}
+    for item in items:
+        if item.get("type") != "Issue":
+            continue
+        match = _STORY_CODE.match((item.get("title") or "").strip())
+        if match:
+            stories.setdefault(match.group(1), []).append(item)
+
+    rows: list[str] = []
+    missing: list[str] = []
+    for category in categories:
+        matched = [story for code in category.controls for story in stories.get(code, [])]
+        done = [story for story in matched if (story.get("status") or "").lower() == "done"]
+        if done:
+            status = "covered"
+        elif matched:
+            status = "planned"
+        else:
+            status = "missing"
+        if status == "missing":
+            reason = (
+                "no Forge control mapped"
+                if not category.controls
+                else f"no story for {', '.join(category.controls)}"
+            )
+            missing.append(f"- **{category.id} {category.risk}** — {reason}")
+        refs = []
+        for story in matched:
+            number = story.get("number")
+            url = story.get("url") or ""
+            title = (story.get("title") or "").strip()
+            label = f"[{number}]({url}) {title}" if url else f"{number} {title}"
+            state = story.get("status") or ""
+            refs.append(f"{label} ({state})".replace("|", "\\|"))
+        rows.append(
+            "| "
+            + " | ".join(
+                [
+                    category.id,
+                    category.risk.replace("|", "\\|"),
+                    category.control_text.replace("|", "\\|"),
+                    "<br>".join(refs),
+                    status,
+                ]
+            )
+            + " |"
+        )
+
+    out = [
+        "# OWASP LLM Top 10 evidence report",
+        "",
+        (
+            "Categories and control mappings come from MATRIX.md §6.4. A category is covered "
+            "only when at least one mapped story is Done on the board."
+        ),
+        "",
+        "| ID | Risk | Forge control | Stories | Status |",
+        "| :--- | :--- | :--- | :--- | :--- |",
+        *rows,
+        "",
+        "## Missing categories",
+        "",
+        *(missing or ["No category is missing Done evidence."]),
+        "",
+    ]
+    return "\n".join(out)
 
 
 def split_selection(selection: str) -> list[str]:

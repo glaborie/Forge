@@ -7,7 +7,7 @@ import json
 import os
 import sys
 
-from . import UnknownFramework, build_package, split_selection, vocabulary
+from . import UnknownFramework, build_owasp_report, build_package, split_selection, vocabulary
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -25,6 +25,11 @@ def main(argv: list[str] | None = None) -> int:
         default=os.environ.get("FORGE_MATRIX"),
         help="MATRIX.md, used to validate the selection against the §8 vocabulary",
     )
+    parser.add_argument(
+        "--owasp",
+        action="store_true",
+        help="emit the OWASP LLM Top 10 evidence report instead of the framework index",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -35,6 +40,13 @@ def main(argv: list[str] | None = None) -> int:
     if not isinstance(items, list):
         print("error: expected a JSON array (use .[], not .items[])", file=sys.stderr)
         return 1
+
+    if args.owasp:
+        if not args.matrix:
+            print("error: --owasp needs --matrix (MATRIX.md) for the §6.4 mapping", file=sys.stderr)
+            return 1
+        print(build_owasp_report(items, args.matrix), end="")
+        return 0
 
     identifiers = vocabulary(args.matrix) if args.matrix else None
     try:

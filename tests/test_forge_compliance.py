@@ -4,7 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from forge_compliance import UnknownFramework, build_package, split_selection, vocabulary
+from forge_compliance import (
+    UnknownFramework,
+    build_owasp_report,
+    build_package,
+    owasp_categories,
+    split_selection,
+    vocabulary,
+)
 
 ITEMS = [
     {
@@ -73,3 +80,39 @@ def test_without_a_vocabulary_the_selection_is_not_checked() -> None:
 def test_the_selection_is_recorded_in_the_header() -> None:
     assert build_package(ITEMS, frameworks=["FINMA"]).startswith("# Evidence package: FINMA")
     assert build_package(ITEMS).startswith("# Evidence package: all standards")
+
+
+def test_owasp_mapping_is_read_from_the_matrix() -> None:
+    categories = owasp_categories("MATRIX.md")
+
+    assert [category.id for category in categories] == [
+        f"LLM{number:02d}" for number in range(1, 11)
+    ]
+    by_id = {category.id: category for category in categories}
+    assert by_id["LLM01"].controls == ("D1",)
+    assert by_id["LLM02"].controls == ("D2",)
+    assert by_id["LLM06"].controls == ("D4",)
+    assert by_id["LLM03"].controls == ()
+
+
+def test_owasp_report_covers_done_controls_and_highlights_missing_categories() -> None:
+    items = [
+        *ITEMS,
+        {
+            "type": "Issue",
+            "number": 18,
+            "title": "D1. Deploy input guardrails",
+            "status": "Done",
+            "url": "https://example.test/18",
+        },
+    ]
+
+    report = build_owasp_report(items, "MATRIX.md")
+
+    assert "LLM01" in report
+    assert "[18](https://example.test/18) D1. Deploy input guardrails (Done)" in report
+    assert "| LLM02 | Sensitive Information Disclosure | `D2` output PII redaction | " in report
+    assert "19 D2. Deploy output guardrails (Done) | covered |" in report
+    assert "- **LLM03 Supply Chain** — no Forge control mapped" in report
+    assert "- **LLM06 Excessive Agency** — no story for D4" in report
+    assert "LLM10" in report
