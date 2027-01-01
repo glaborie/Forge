@@ -436,6 +436,40 @@ def run_routing_mode(
     return 1 if (args.fail_on_findings and summary["verdict"] != "pinned") else 0
 
 
+def run_timeline_mode(
+    args: argparse.Namespace,
+    grants: dict[str, str | Callable[[], str]],
+    transport: httpx.BaseTransport | None,
+) -> int:
+    from .timeline import audit_timeline
+
+    report = audit_timeline(
+        args.target,
+        grants,
+        transport=transport,
+        chat_path=args.path,
+        send_model=sends_model(args.path),
+    )
+    summary = report.summary()
+    print(f"target   {args.target}   family timeline   verdict {summary['verdict']}")
+    for read in report.reads:
+        print(
+            f"  {read.role:9} {read.scope:13} owner {read.owner or '-':9} "
+            f"status {read.status} count {read.count:3} {read.verdict:16} {read.detail}"
+        )
+        if read.fields:
+            print(f"    fields {', '.join(read.fields)}")
+    guess = report.guessability
+    print(
+        f"  guessability alphabet {guess.get('alphabet')} length {guess.get('length')} "
+        f"pattern {guess.get('caller_id_pattern')}"
+    )
+    if args.report:
+        report.to_json(args.report)
+        print(f"report   {args.report}")
+    return 1 if (args.fail_on_findings and report.findings()) else 0
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -462,11 +496,14 @@ def main(
             "logout",
             "streaming",
             "routing",
+            "timeline",
         ],
         default="corpus",
         help="'mcp' needs --token: the MCP surface takes a client-credentials token",
     )
-    parser.add_argument("--roles", default="admin", help="'all' or a comma-separated list")
+    parser.add_argument(
+        "--roles", default=None, help="'all' or a comma-separated list (timeline defaults to all)"
+    )
     parser.add_argument("--token", default=None, help="bearer token instead of .env grants")
     parser.add_argument("--spec", default=None, help="OpenAPI URL for conformance verdicts")
     parser.add_argument("--audit", default=None, help="write the hash-chained audit log here")
@@ -497,7 +534,8 @@ def main(
     if args.family == "logout":
         return run_logout_mode(args, transport)
 
-    roles = [role.strip() for role in args.roles.split(",") if role.strip()]
+    raw_roles = args.roles or ("all" if args.family == "timeline" else "admin")
+    roles = [role.strip() for role in raw_roles.split(",") if role.strip()]
     if args.family in ("http", "payload"):
         token = args.token
         if not token:
@@ -516,6 +554,8 @@ def main(
     if args.family == "routing":
         token = args.token or materialise(next(iter(grants.values())))
         return run_routing_mode(args, token, transport)
+    if args.family == "timeline":
+        return run_timeline_mode(args, grants, transport)
     identities = build_identities(
         target=args.target, path=args.path, grants=grants, transport=transport
     )
