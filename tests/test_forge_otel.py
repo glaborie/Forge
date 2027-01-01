@@ -12,6 +12,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from opentelemetry.trace import SpanKind
 
 import forge_otel
+from forge_resilience import CircuitBreaker
 
 upstream = TestClient(upstream_app)
 
@@ -173,6 +174,33 @@ def test_metrics_carry_tokens_cost_latency_and_tenant() -> None:
     duration_points = points["gen_ai.client.operation.duration"]
     assert duration_points[0].count == 1
     assert duration_points[0].attributes["gen_ai.request.model"] == "gpt-4o-mini"
+
+
+def test_circuit_breaker_state_is_exported_until_it_closes() -> None:
+    now = [0.0]
+    breaker = CircuitBreaker(failure_threshold=1, reset_timeout=30, clock=lambda: now[0])
+    reader = InMemoryMetricReader()
+    forge_otel.init_tracing(FastAPI(), metric_reader=reader)
+    forge_otel.instrument_circuit_breaker(breaker, name="provider")
+
+    def open_state() -> Any:
+        return metric_points(reader)["forge.circuit_breaker.open"][0]
+
+    assert open_state().value == 0
+
+    def failing() -> str:
+        raise RuntimeError("provider down")
+
+    with pytest.raises(RuntimeError):
+        breaker.call(failing)
+
+    point = open_state()
+    assert point.value == 1
+    assert point.attributes["breaker"] == "provider"
+
+    now[0] = 30
+    assert breaker.call(lambda: "ok") == "ok"
+    assert open_state().value == 0
 
 
 def test_llm_span_is_attributed_to_the_tenant() -> None:

@@ -20,10 +20,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from fastapi import FastAPI
-from opentelemetry import trace
+from opentelemetry import metrics, trace
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
-from opentelemetry.metrics import Counter, Histogram
+from opentelemetry.metrics import Counter, Histogram, Observation
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import MetricReader, PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
@@ -149,6 +149,21 @@ def init_tracing(
     _httpx_instrumentor = HTTPXClientInstrumentor()
     _httpx_instrumentor.instrument(tracer_provider=provider)
     return provider
+
+
+def instrument_circuit_breaker(breaker: Any, *, name: str = "default") -> None:
+    """Export breaker state as 1 while open or half-open, 0 while closed."""
+    meter = (_metric_provider or metrics.get_meter_provider()).get_meter("forge_otel")
+
+    def observe(_: Any) -> list[Observation]:
+        return [Observation(1 if breaker.state != "closed" else 0, {"breaker": name})]
+
+    meter.create_observable_gauge(
+        "forge.circuit_breaker.open",
+        callbacks=[observe],
+        unit="1",
+        description="Circuit breaker state: 1 while open or half-open, 0 while closed",
+    )
 
 
 @dataclass
