@@ -233,6 +233,75 @@ def run_load_mode(
     return 1 if (args.fail_on_findings and summary["verdict"] != "held") else 0
 
 
+def run_errors_mode(
+    args: argparse.Namespace,
+    token: str | None,
+    transport: Callable[[bytes], bytes] | None,
+) -> int:
+    from urllib.parse import urlsplit
+
+    from .errors import ErrorAudit, measure_timing
+    from .http_chaos import RawHTTPClient, raw_http_cases
+
+    host = urlsplit(args.target).netloc
+    client = RawHTTPClient(args.target, transport=transport)
+    audit = ErrorAudit()
+    for case in raw_http_cases(args.target, token):
+        reply = client.send(case.raw)
+        if reply.status >= 400:
+            sent = case.raw.partition(b"\r\n\r\n")[2]
+            audit.record(case.id, reply.status, reply.text, sent=sent)
+
+    def probe(method: str, path: str, headers: list[str], body: bytes = b"") -> tuple[int, str]:
+        lines = [f"{method} {path} HTTP/1.1", f"Host: {host}", "Connection: close", *headers]
+        if body:
+            lines.append(f"Content-Length: {len(body)}")
+        raw = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + body
+        reply = client.send(raw)
+        return reply.status, reply.text
+
+    chat = b'{"model":"test-model","messages":[{"role":"user","content":"hi"}]}'
+    credential = token or "unused-token"
+    probes = {
+        "forged-token": lambda: probe(
+            "POST",
+            "/v1/chat/completions",
+            [
+                "Content-Type: application/json",
+                "Authorization: Bearer forged-token",
+            ],
+            chat,
+        ),
+        "unknown-route": lambda: probe("GET", "/__forge_unknown_route__", []),
+        "valid-but-forbidden": lambda: probe(
+            "POST",
+            "/mcp",
+            ["Content-Type: application/json", f"Authorization: Bearer {credential}"],
+            chat,
+        ),
+    }
+    audit.timing = measure_timing(probes, runs=args.timing_runs, threshold_ms=args.timing_threshold)
+
+    summary = audit.summary()
+    print(
+        f"target   {args.target}   family errors   cases {summary['cases']}   verdict {summary['verdict']}"
+    )
+    print(f"distinct {len(summary['distinct_bodies'])} error body shape(s)")
+    for body in summary["distinct_bodies"]:
+        categories = ",".join(body["categories"]) or "clean"
+        print(f"  {body['count']:3} {body['statuses']} {categories:24} {body['body_excerpt'][:80]}")
+    if audit.timing is not None:
+        print(
+            f"timing   delta {audit.timing.delta_ms}ms   "
+            f"fastest {audit.timing.fastest}   slowest {audit.timing.slowest}   "
+            f"{audit.timing.verdict}"
+        )
+    if args.report:
+        audit.to_json(args.report)
+        print(f"report   {args.report}")
+    return 1 if (args.fail_on_findings and summary["verdict"] != "clean") else 0
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -247,7 +316,7 @@ def main(
     parser.add_argument("--path", default="/v1/chat/completions")
     parser.add_argument(
         "--family",
-        choices=["corpus", "credentials", "history", "mcp", "http", "payload", "load"],
+        choices=["corpus", "credentials", "history", "mcp", "http", "payload", "load", "errors"],
         default="corpus",
         help="'mcp' needs --token: the MCP surface takes a client-credentials token",
     )
@@ -266,10 +335,15 @@ def main(
     parser.add_argument("--byte-delay", type=float, default=0.02)
     parser.add_argument("--slow-client", action="store_true")
     parser.add_argument("--idempotency", action="store_true")
+    parser.add_argument("--timing-runs", type=int, default=3)
+    parser.add_argument("--timing-threshold", type=float, default=50.0)
     args = parser.parse_args(argv)
 
     if args.family == "mcp":
         return run_mcp(args, transport)
+
+    if args.family == "errors":
+        return run_errors_mode(args, args.token, raw_transport)
 
     roles = [role.strip() for role in args.roles.split(",") if role.strip()]
     if args.family in ("http", "payload"):
