@@ -231,6 +231,8 @@ log.to_json("export.json")
 
 Each append also updates the `<path>.head` sidecar to the newest hash, and `verify()` checks the final hash against it, so removing trailing records or emptying the file raises. The guarantee is **tamper-evident, not tamper-proof**: `verify()` detects modification and tail removal only while the sidecar is intact; anyone with both files can rewrite the chain. Real immutability needs WORM storage or shipping each batch to an append-only sink, which is infrastructure this repo does not have. Say so before claiming immutability to an auditor.
 
+`AuditTrail(path)` (F3) records model changes, evaluation results and incidents with the same hash chain, head anchor and cross-process lock. `record(kind="model_change"|"evaluation"|"incident", summary, model_version=, dimension=, artifact=, timestamp=)` appends; `entries(model_version=, dimension=, start=, end=)` filters by exact model version/dimension and inclusive ISO timestamp bounds; `to_markdown()`, `to_json(path)`, and `to_csv(path)` export the filtered view. Kinds are validated and a blank summary is rejected; timestamps default to UTC now.
+
 6.8 new-issue.sh
 ```
 ./scripts/new-issue.sh --title T --body-file F --dimension D --phase P \
