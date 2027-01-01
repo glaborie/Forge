@@ -25,6 +25,7 @@ mapping is [MATRIX.md](MATRIX.md). The backlog implementing it lives on the
 | `forge_datasets` | Golden dataset container with per-file versioning and a content hash |
 | `forge_otel` | OpenTelemetry instrumentation for an agent's inbound and outbound model calls |
 | `forge_resilience` | Circuit breaker for a service's own provider calls |
+| `forge_rollout` | Canary percentage routing with automatic rollback on functional, security or operational threshold breaches |
 | `forge_compliance` | Evidence index mapping board controls to the frameworks an operator selects |
 
 `scripts/` operates the board (`fetch-items.sh`, `validate-project.sh`,
@@ -118,7 +119,7 @@ retries get past it. Treat a block as a reason to look, not proof of safety.
 ## Repository layout
 
 ```
-src/            the eight packages above
+src/            the packages above
 tests/          pytest suite, offline against tests/fake_upstream.py
 harness/corpus/ labelled adversarial cases: injection, actions, mcp
 evaluation/     golden dataset, thresholds, last recorded run
