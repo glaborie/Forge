@@ -43,6 +43,31 @@ class MetricSummary:
         return self.samples > 0 and self.mean >= self.minimum
 
 
+@dataclass(frozen=True)
+class ApprovalRecord:
+    approved_by: str
+    reason: str
+    approved_at: str
+    dataset_hash: str
+
+    @classmethod
+    def load(cls, path: str | Path) -> ApprovalRecord:
+        data = json.loads(Path(path).read_text())
+        if not isinstance(data, dict):
+            raise GateError("approval record must be a JSON object")
+        values = {}
+        for name in ("approved_by", "reason", "approved_at", "dataset_hash"):
+            value = data.get(name)
+            if not isinstance(value, str) or not value.strip():
+                raise GateError(f"approval record is missing {name}")
+            values[name] = value.strip()
+        try:
+            datetime.fromisoformat(values["approved_at"])
+        except ValueError as exc:
+            raise GateError("approval record approved_at is not an ISO timestamp") from exc
+        return cls(**values)
+
+
 @dataclass
 class Report:
     dataset: str
@@ -53,6 +78,7 @@ class Report:
     metrics: list[MetricSummary] = field(default_factory=list)
     stale_rubrics: list[str] = field(default_factory=list)
     unpinned: bool = False
+    override: ApprovalRecord | None = None
 
     @property
     def dataset_changed(self) -> bool:
@@ -71,12 +97,42 @@ class Report:
             and not self.failed
         )
 
+    @property
+    def accepted(self) -> bool:
+        return self.passed or self.override is not None
+
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["passed"] = self.passed
+        data["accepted"] = self.accepted
         data["failed"] = self.failed
         data["dataset_changed"] = self.dataset_changed
         return data
+
+    @classmethod
+    def load(cls, path: str | Path) -> Report:
+        data = json.loads(Path(path).read_text())
+        override = data.get("override")
+        return cls(
+            dataset=str(data["dataset"]),
+            dataset_hash=str(data["dataset_hash"]),
+            recorded_hash=str(data["recorded_hash"]),
+            judge=str(data.get("judge", "")),
+            cases=int(data.get("cases", 0)),
+            metrics=[
+                MetricSummary(
+                    metric=str(metric["metric"]),
+                    mean=float(metric["mean"]),
+                    samples=int(metric["samples"]),
+                    minimum=float(metric["minimum"]),
+                    version=str(metric.get("version", "")),
+                )
+                for metric in data.get("metrics", [])
+            ],
+            stale_rubrics=[str(name) for name in data.get("stale_rubrics", [])],
+            unpinned=bool(data.get("unpinned", False)),
+            override=ApprovalRecord(**override) if isinstance(override, dict) else None,
+        )
 
     def save(self, path: str | Path) -> None:
         path = Path(path)
@@ -106,8 +162,26 @@ class Report:
             )
         if self.unpinned:
             lines.append("run carries no rubric versions, so its scores cannot be trusted")
-        lines.append("PASS" if self.passed else "FAIL")
+        if self.override is not None:
+            lines.append(
+                f"override approved by {self.override.approved_by} "
+                f"at {self.override.approved_at}: {self.override.reason}"
+            )
+        lines.append(
+            "PASS" if self.passed else ("PASS (override)" if self.override is not None else "FAIL")
+        )
         return "\n".join(lines)
+
+
+def apply_override(report: Report, approval: ApprovalRecord) -> Report:
+    if approval.dataset_hash != report.dataset_hash:
+        raise GateError("approval record is for a different dataset")
+    if report.dataset_changed or report.stale_rubrics or report.unpinned:
+        raise GateError("override cannot cover a changed dataset, stale rubric or unpinned run")
+    if not report.failed:
+        raise GateError("report has no failed metric to override")
+    report.override = approval
+    return report
 
 
 @dataclass

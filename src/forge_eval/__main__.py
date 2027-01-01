@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 from typing import Any
 
 from forge_datasets import Dataset
@@ -24,6 +25,7 @@ from .openrouter import ask as ask_model
 DEFAULT_RUN = "evaluation/run.json"
 DEFAULT_DATASET = "evaluation/golden.json"
 DEFAULT_THRESHOLDS = "evaluation/thresholds.json"
+DEFAULT_APPROVAL = "evaluation/approval.json"
 
 
 def prompt_for(case: Any) -> str:
@@ -84,12 +86,17 @@ def summarize(args: argparse.Namespace) -> int:
     run = gate.RecordedRun.load(args.run)
     thresholds = gate.load_thresholds(args.thresholds)
     report = gate.summarize(run, thresholds, dataset_hash=dataset.content_hash)
+    approval_path = Path(args.override or DEFAULT_APPROVAL)
+    if not report.passed and (args.override is not None or approval_path.exists()):
+        if not approval_path.exists():
+            raise gate.GateError(f"approval record not found: {approval_path}")
+        report = gate.apply_override(report, gate.ApprovalRecord.load(approval_path))
 
     print(report.render())
     if args.report:
         report.save(args.report)
         print(f"report   {args.report}")
-    return 0 if report.passed else 1
+    return 0 if report.accepted else 1
 
 
 def record(args: argparse.Namespace) -> int:
@@ -131,6 +138,11 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--dataset", default=DEFAULT_DATASET)
     check.add_argument("--thresholds", default=DEFAULT_THRESHOLDS)
     check.add_argument("--report", default=None, help="write the pass/fail artifact here")
+    check.add_argument(
+        "--override",
+        default=None,
+        help=f"approval record JSON (default: {DEFAULT_APPROVAL} when it exists)",
+    )
     check.set_defaults(handler=summarize)
 
     args = parser.parse_args(argv)
