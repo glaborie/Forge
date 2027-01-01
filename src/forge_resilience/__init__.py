@@ -87,3 +87,10 @@ class CircuitBreaker:
             self.opened_at = self.clock()
         elif self.failures >= self.failure_threshold:
             self.opened_at = self.clock()
+
+
+from .budget import BudgetAlert as BudgetAlert
+from .budget import BudgetDecision as BudgetDecision
+from .budget import BudgetLimit as BudgetLimit
+from .budget import BudgetLimiter as BudgetLimiter
+from .budget import Usage as Usage

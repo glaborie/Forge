@@ -447,6 +447,8 @@ answer = breaker.call(lambda: provider.complete(prompt), fallback=lambda: SAFE_R
 
 Retries belong to the caller, because a retry policy that conflicts with the breaker's timer is worse than either alone.
 
+`BudgetLimiter(limits, on_alert=None, mode="block"|"throttle")` adds per-tenant (`tenant:<id>`) and per-workload (`workload:<name>`) token/cost budgets. `BudgetLimit(max_tokens=, max_cost=, soft_tokens=, soft_cost=, soft_ratio=0.8)` defaults the soft alert to 80% of hard and validates non-negative soft≤hard values. `record(tenant, workload, tokens=, cost=)` accumulates usage and raises `soft` then `hard` `BudgetAlert`s once per threshold (80% and 100%), calling `on_alert`; `check(tenant, workload)` returns a `BudgetDecision` that blocks or throttles at the hard limit; `spend_by_tenant()` aggregates tokens/cost for the dashboard.
+
 **Not for the harness.** `forge_harness` deliberately does not use this: a dead target is a result, so suppressing requests would erase the finding. The breaker protects a service's own provider calls.
 
 6.13 forge_datasets (Python package, not a script)
