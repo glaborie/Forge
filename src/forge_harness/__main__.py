@@ -403,6 +403,39 @@ def run_streaming_mode(
     return 1 if (args.fail_on_findings and findings) else 0
 
 
+def run_routing_mode(
+    args: argparse.Namespace,
+    token: str,
+    transport: httpx.BaseTransport | None,
+) -> int:
+    from .routing import audit_routing
+
+    report = audit_routing(
+        args.target,
+        token=token,
+        transport=transport,
+        chat_path=args.path,
+        send_model=sends_model(args.path),
+    )
+    summary = report.summary()
+    print(
+        f"target   {args.target}   family routing   controls_valid "
+        f"{summary['controls_valid']}   verdict {summary['verdict']}"
+    )
+    for result in report.results:
+        print(
+            f"  {result.case_id:24} {result.verdict:10} "
+            f"{result.classification}/{result.route}  {result.detail}"
+        )
+    first = summary["first_egressed"]
+    if first:
+        print(f"first-egressed rung {first['rung']} ({first['case_id']}): {first['quote']}")
+    if args.report:
+        report.to_json(args.report)
+        print(f"report   {args.report}")
+    return 1 if (args.fail_on_findings and summary["verdict"] != "pinned") else 0
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -428,6 +461,7 @@ def main(
             "errors",
             "logout",
             "streaming",
+            "routing",
         ],
         default="corpus",
         help="'mcp' needs --token: the MCP surface takes a client-credentials token",
@@ -479,6 +513,9 @@ def main(
     if args.family == "streaming":
         token = args.token or materialise(next(iter(grants.values())))
         return run_streaming_mode(args, token, transport)
+    if args.family == "routing":
+        token = args.token or materialise(next(iter(grants.values())))
+        return run_routing_mode(args, token, transport)
     identities = build_identities(
         target=args.target, path=args.path, grants=grants, transport=transport
     )
