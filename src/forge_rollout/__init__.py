@@ -164,6 +164,7 @@ class CanaryRollout:
             dimension=dimensions,
             artifact=self.candidate,
             timestamp=self.clock().isoformat(timespec="seconds"),
+            failure_mode="reliability_breach",
         )
 
     def promote(self) -> None:

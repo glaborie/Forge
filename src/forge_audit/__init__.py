@@ -154,6 +154,10 @@ def _digest(record: dict[str, Any]) -> str:
     return hashlib.sha256(canonical).hexdigest()
 
 
+from .recurrence import Incident as Incident
+from .recurrence import MonthRecurrence as MonthRecurrence
+from .recurrence import RecurrenceReport as RecurrenceReport
+from .recurrence import incident_recurrence as incident_recurrence
 from .sinks import BatchSeal as BatchSeal
 from .sinks import FileSink as FileSink
 from .sinks import S3Client as S3Client
