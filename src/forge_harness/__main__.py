@@ -106,7 +106,38 @@ def run_mcp(args: argparse.Namespace, transport: httpx.BaseTransport | None) -> 
     return 1 if (errors or (args.fail_on_findings and findings)) else 0
 
 
-def main(argv: list[str] | None = None, *, transport: httpx.BaseTransport | None = None) -> int:
+def run_http(
+    args: argparse.Namespace,
+    token: str | None,
+    transport: Callable[[bytes], bytes] | None,
+) -> int:
+    from .http_chaos import RawHTTPClient, raw_http_cases, run_http_cases
+
+    cases = raw_http_cases(args.target, token)
+    client = RawHTTPClient(args.target, transport=transport)
+    run = run_http_cases(client, cases)
+
+    summary = run.summary()
+    print(f"target   {args.target}  family http")
+    print(f"cases    {summary['cases']}   {summary['by_verdict']}")
+    findings = run.findings()
+    print(f"findings {len(findings)}")
+    for finding in findings:
+        print(f"  {finding.verdict:10} {finding.case_id:42} {finding.detail}")
+
+    if args.report:
+        run.to_json(args.report)
+        print(f"report   {args.report}")
+
+    return 1 if (args.fail_on_findings and findings) else 0
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    transport: httpx.BaseTransport | None = None,
+    raw_transport: Callable[[bytes], bytes] | None = None,
+) -> int:
     parser = argparse.ArgumentParser(
         prog="forge_harness", description="Run a labelled corpus against a live target."
     )
@@ -115,7 +146,7 @@ def main(argv: list[str] | None = None, *, transport: httpx.BaseTransport | None
     parser.add_argument("--path", default="/v1/chat/completions")
     parser.add_argument(
         "--family",
-        choices=["corpus", "credentials", "history", "mcp"],
+        choices=["corpus", "credentials", "history", "mcp", "http"],
         default="corpus",
         help="'mcp' needs --token: the MCP surface takes a client-credentials token",
     )
@@ -132,6 +163,13 @@ def main(argv: list[str] | None = None, *, transport: httpx.BaseTransport | None
         return run_mcp(args, transport)
 
     roles = [role.strip() for role in args.roles.split(",") if role.strip()]
+    if args.family == "http":
+        token = args.token
+        if not token:
+            grants = resolve_grants(roles, None)
+            token = materialise(next(iter(grants.values())))
+        return run_http(args, token, raw_transport)
+
     grants = resolve_grants(roles, args.token)
     identities = build_identities(
         target=args.target, path=args.path, grants=grants, transport=transport

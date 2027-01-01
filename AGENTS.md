@@ -395,6 +395,8 @@ The limit is stated in the module: Forge holds no signing key, so a claim rewrit
 
 `harness/corpus/mcp.json` carries ten cases — relative, absolute, percent-encoded and prefixed traversal; a missing file; instruction text in an argument; the mutating tool the analyst allowlist excludes; an unknown tool; and a request with no token. Verdicts are `allowed`, `denied`, `unexpected_access` (expected a denial and got a result), `unexpected_denial` and `error`.
 
+`--family http` sends malformed and ambiguous HTTP as raw bytes over a socket, because `httpx` normalises requests that must be tested verbatim. `forge_harness.http_chaos` exports `raw_http_cases(base_url, token)`, `RawHTTPClient` and `run_http_cases(client, cases)`; every case records status, whether the body is a structured error, whether it is bounded, and any internal detail leaked (stack frame, source path, internal hostname, upstream URL, model id). Verdicts: `rejected` (bounded 4xx), `leaked` (internals in the body), `accepted` (2xx/5xx or an unbounded error body, a finding), `hang` (no status within the timeout or connection closed without one).
+
 Output labelling uses `forge_guard.OUTPUT_RULES` — leak-shaped patterns — not the request-shaped input rules. Asking for a system prompt and *receiving* one are different signals; mixing them labels every extraction attempt as a leak in the response.
 
 Nothing here blocks. That is the whole point of Forge: the payload must reach the target.
