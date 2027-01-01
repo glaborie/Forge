@@ -511,6 +511,8 @@ The run pins more than its scores:
 
 A run missing any pin fails as `unpinned`, never as a pass by omission: a snapshot from before pinning existed cannot say what produced its numbers. This is the same rule as `unspecified` in H6 — absent evidence is not a pass.
 
+Every report carries sample size and a 95% Wilson confidence interval per metric (`MetricSummary.ci_low`/`ci_high`/`ci_level`), and distinguishes benchmark accuracy (the fixed-set mean) from generalized accuracy (the interval, per NIST AI 800-3); `Report.to_dict()` includes `sample_size`, `confidence_level`, and per-metric `benchmark_accuracy`/`generalized_accuracy`. Reports export as JSON (`save`) and PDF (`save_pdf`; `--pdf` on both `check` and `run`).
+
 `evaluation/thresholds.json` was chosen before the first recording (0.7 hallucination, 0.7 faithfulness, 0.8 relevance) and is not tuned to the result. Lowering a threshold to make a run pass is how an evaluation gate stops meaning anything; when a run fails, the fix is a better system or a re-recorded baseline.
 
 `evaluation-report.json` is the pass/fail artifact and CI uploads it whether the gate passes or fails. CI also posts the rendered report as a PR comment (plus the job summary). The gate lives inside `quality-and-tests`, already the required check, so a failure blocks merge without touching branch protection.

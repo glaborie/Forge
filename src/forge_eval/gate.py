@@ -17,6 +17,7 @@ a faithfulness score over that measures the wrong thing.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -30,6 +31,22 @@ class GateError(RuntimeError):
     """The gate cannot be evaluated (bad thresholds, missing metric)."""
 
 
+CONFIDENCE_LEVEL = 0.95
+Z_95 = 1.959963984540054
+
+
+def wilson_interval(values: list[float], z: float = Z_95) -> tuple[float, float]:
+    """Wilson score interval for a bounded 0..1 metric, valid at small n."""
+    n = len(values)
+    if n == 0:
+        return 0.0, 0.0
+    mean = sum(values) / n
+    denominator = 1 + z * z / n
+    center = (mean + z * z / (2 * n)) / denominator
+    spread = z * math.sqrt(mean * (1 - mean) / n + z * z / (4 * n * n)) / denominator
+    return max(0.0, center - spread), min(1.0, center + spread)
+
+
 @dataclass(frozen=True)
 class MetricSummary:
     metric: str
@@ -37,10 +54,47 @@ class MetricSummary:
     samples: int
     minimum: float
     version: str
+    ci_low: float = 0.0
+    ci_high: float = 0.0
+    ci_level: float = CONFIDENCE_LEVEL
 
     @property
     def passed(self) -> bool:
         return self.samples > 0 and self.mean >= self.minimum
+
+    @property
+    def sample_size(self) -> int:
+        return self.samples
+
+    @property
+    def benchmark_accuracy(self) -> float:
+        """Point estimate on the fixed evaluation set (NIST AI 800-3)."""
+        return self.mean
+
+    @property
+    def generalized_accuracy(self) -> tuple[float, float]:
+        """Estimated range on the broader distribution, as a confidence interval."""
+        return self.ci_low, self.ci_high
+
+
+def _metric_from_dict(metric: dict[str, Any]) -> MetricSummary:
+    mean = float(metric["mean"])
+    samples = int(metric["samples"])
+    if "ci_low" in metric and "ci_high" in metric:
+        ci_low = float(metric["ci_low"])
+        ci_high = float(metric["ci_high"])
+    else:
+        ci_low, ci_high = wilson_interval([mean] * samples) if samples else (0.0, 0.0)
+    return MetricSummary(
+        metric=str(metric["metric"]),
+        mean=mean,
+        samples=samples,
+        minimum=float(metric["minimum"]),
+        version=str(metric.get("version", "")),
+        ci_low=ci_low,
+        ci_high=ci_high,
+        ci_level=float(metric.get("ci_level", CONFIDENCE_LEVEL)),
+    )
 
 
 @dataclass(frozen=True)
@@ -85,6 +139,10 @@ class Report:
         return self.dataset_hash != self.recorded_hash
 
     @property
+    def sample_size(self) -> int:
+        return self.cases
+
+    @property
     def failed(self) -> list[str]:
         return [metric.metric for metric in self.metrics if not metric.passed]
 
@@ -107,6 +165,16 @@ class Report:
         data["accepted"] = self.accepted
         data["failed"] = self.failed
         data["dataset_changed"] = self.dataset_changed
+        data["sample_size"] = self.sample_size
+        data["confidence_level"] = CONFIDENCE_LEVEL
+        for metric in data["metrics"]:
+            metric["sample_size"] = metric["samples"]
+            metric["benchmark_accuracy"] = metric["mean"]
+            metric["generalized_accuracy"] = {
+                "low": metric["ci_low"],
+                "high": metric["ci_high"],
+                "level": metric["ci_level"],
+            }
         return data
 
     @classmethod
@@ -119,16 +187,7 @@ class Report:
             recorded_hash=str(data["recorded_hash"]),
             judge=str(data.get("judge", "")),
             cases=int(data.get("cases", 0)),
-            metrics=[
-                MetricSummary(
-                    metric=str(metric["metric"]),
-                    mean=float(metric["mean"]),
-                    samples=int(metric["samples"]),
-                    minimum=float(metric["minimum"]),
-                    version=str(metric.get("version", "")),
-                )
-                for metric in data.get("metrics", [])
-            ],
+            metrics=[_metric_from_dict(metric) for metric in data.get("metrics", [])],
             stale_rubrics=[str(name) for name in data.get("stale_rubrics", [])],
             unpinned=bool(data.get("unpinned", False)),
             override=ApprovalRecord(**override) if isinstance(override, dict) else None,
@@ -145,13 +204,18 @@ class Report:
                 f"dataset  {self.dataset}  hash {self.dataset_hash[:12]}  "
                 f"{self.cases} case{'' if self.cases == 1 else 's'}  judge {self.judge}"
             ),
-            f"{'metric':<16}{'mean':>6}{'min':>7}{'n':>5}  result",
+            (
+                f"confidence {int(CONFIDENCE_LEVEL * 100)}% (Wilson)  "
+                "benchmark = fixed-set mean, generalized = confidence interval"
+            ),
+            f"{'metric':<16}{'benchmark':>10}{'95% CI':>18}{'n':>5}{'min':>7}  result",
         ]
         for metric in self.metrics:
             result = "pass" if metric.passed else "FAIL"
+            interval = f"[{metric.ci_low:.2f}, {metric.ci_high:.2f}]"
             lines.append(
-                f"{metric.metric:<16}{metric.mean:>6.2f}{metric.minimum:>7.2f}"
-                f"{metric.samples:>5}  {result}"
+                f"{metric.metric:<16}{metric.mean:>10.2f}{interval:>18}"
+                f"{metric.samples:>5}{metric.minimum:>7.2f}  {result}"
             )
         if self.dataset_changed:
             lines.append("dataset changed since the run was recorded; re-record with `make eval`")
@@ -171,6 +235,45 @@ class Report:
             "PASS" if self.passed else ("PASS (override)" if self.override is not None else "FAIL")
         )
         return "\n".join(lines)
+
+    def to_pdf(self) -> bytes:
+        lines = self.render().splitlines()
+        commands = ["BT", "/F1 9 Tf", "50 800 Td", "12 TL"]
+        for line in lines:
+            escaped = line[:140].replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            commands.append(f"({escaped.encode('latin-1', 'replace').decode('latin-1')}) Tj T*")
+        commands.append("ET")
+        stream = "\n".join(commands).encode("latin-1", "replace")
+        objects = [
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            (
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] "
+                b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"
+            ),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
+            b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+        ]
+        out = bytearray(b"%PDF-1.4\n")
+        offsets = [0]
+        for index, obj in enumerate(objects, start=1):
+            offsets.append(len(out))
+            out.extend(f"{index} 0 obj\n".encode())
+            out.extend(obj)
+            out.extend(b"\nendobj\n")
+        xref = len(out)
+        out.extend(f"xref\n0 {len(objects) + 1}\n".encode())
+        out.extend(b"0000000000 65535 f \n")
+        for offset in offsets[1:]:
+            out.extend(f"{offset:010d} 00000 n \n".encode())
+        out.extend(f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n".encode())
+        out.extend(f"startxref\n{xref}\n%%EOF\n".encode())
+        return bytes(out)
+
+    def save_pdf(self, path: str | Path) -> None:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(self.to_pdf())
 
 
 def apply_override(report: Report, approval: ApprovalRecord) -> Report:
@@ -280,6 +383,7 @@ def summarize(run: RecordedRun, thresholds: dict[str, float], *, dataset_hash: s
             # A threshold for a metric nobody scored must fail: silence is not a pass.
             metrics.append(MetricSummary(metric, 0.0, 0, minimum, ""))
             continue
+        ci_low, ci_high = wilson_interval(observed)
         metrics.append(
             MetricSummary(
                 metric=metric,
@@ -287,6 +391,8 @@ def summarize(run: RecordedRun, thresholds: dict[str, float], *, dataset_hash: s
                 samples=len(observed),
                 minimum=minimum,
                 version=versions.get(metric, ""),
+                ci_low=ci_low,
+                ci_high=ci_high,
             )
         )
     scored = {score.metric for case in run.cases for score in case.scores}

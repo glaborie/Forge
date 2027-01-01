@@ -96,6 +96,9 @@ def summarize(args: argparse.Namespace) -> int:
     if args.report:
         report.save(args.report)
         print(f"report   {args.report}")
+    if getattr(args, "pdf", None):
+        report.save_pdf(args.pdf)
+        print(f"pdf      {args.pdf}")
     return 0 if report.accepted else 1
 
 
@@ -114,6 +117,9 @@ def record(args: argparse.Namespace) -> int:
     if args.report:
         report.save(args.report)
         print(f"report   {args.report}")
+    if getattr(args, "pdf", None):
+        report.save_pdf(args.pdf)
+        print(f"pdf      {args.pdf}")
     return 0 if report.passed else 1
 
 
@@ -131,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--thresholds", default=DEFAULT_THRESHOLDS)
     run.add_argument("--out", default=DEFAULT_RUN)
     run.add_argument("--report", default=None, help="write the pass/fail artifact here")
+    run.add_argument("--pdf", default=None, help="write a PDF version of the report here")
     run.set_defaults(handler=record)
 
     check = commands.add_parser("check", help="score a recorded run against thresholds")
@@ -138,6 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--dataset", default=DEFAULT_DATASET)
     check.add_argument("--thresholds", default=DEFAULT_THRESHOLDS)
     check.add_argument("--report", default=None, help="write the pass/fail artifact here")
+    check.add_argument("--pdf", default=None, help="write a PDF version of the report here")
     check.add_argument(
         "--override",
         default=None,
