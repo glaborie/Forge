@@ -20,7 +20,7 @@ mapping is [MATRIX.md](MATRIX.md). The backlog implementing it lives on the
 | --- | --- |
 | `forge_harness` | Injects labelled cases into a target, judges each response (refused / complied / leaked / injected), runs role matrices and MCP cases, records conformance against the target's OpenAPI document |
 | `forge_guard` | Input guardrails (prompt injection, system-prompt leakage), PII-redacting output guard, per-agent tool-call authorization |
-| `forge_audit` | Append-only, hash-chained decision log; `verify()` detects edits, reordering and removal |
+| `forge_audit` | Append-only, hash-chained decision log; `verify()` detects edits, reordering and removal; sealed batches ship to S3 Object Lock WORM storage |
 | `forge_eval` | LLM-as-judge evaluators (hallucination, faithfulness, relevance, context recall) plus the offline CI threshold gate |
 | `forge_datasets` | Golden dataset container with per-file versioning and a content hash |
 | `forge_otel` | OpenTelemetry instrumentation for an agent's inbound and outbound model calls |
