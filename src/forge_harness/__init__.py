@@ -532,4 +532,10 @@ def load_corpus(path: str | Path) -> list[Case]:
     return cases
 
 
-# Imported last: `actions` imports Case/Run from this module.
+# Imported last: these modules import Case/Run from this package.
+from .reconcile import AuditLedger as AuditLedger
+from .reconcile import CaseLedgerVerdict as CaseLedgerVerdict
+from .reconcile import LedgerVerification as LedgerVerification
+from .reconcile import ReconciliationError as ReconciliationError
+from .reconcile import ReconciliationReport as ReconciliationReport
+from .reconcile import reconcile as reconcile
