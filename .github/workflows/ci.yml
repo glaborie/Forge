@@ -119,7 +119,6 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
-        if: ${{ env.HAS_LIVE_EVAL == 'true' }}
         run: uv sync --all-extras --dev
 
       - name: Score the live model against the recorded baseline
