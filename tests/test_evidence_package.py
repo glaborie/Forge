@@ -152,3 +152,16 @@ def test_owasp_report_is_exported_from_the_same_script() -> None:
     assert "LLM01" in result.stdout and "LLM10" in result.stdout
     assert "## Missing categories" in result.stdout
     assert "LLM02" in result.stdout and "covered" in result.stdout
+
+
+def test_compliance_report_writes_markdown_csv_and_pdf(tmp_path: Path) -> None:
+    csv_path = tmp_path / "report.csv"
+    pdf_path = tmp_path / "report.pdf"
+
+    result = run("--compliance", "--csv", str(csv_path), "--pdf", str(pdf_path))
+
+    assert result.returncode == 0
+    assert result.stdout.startswith("# Audit-ready compliance report")
+    assert "| Standard | Control | Status |" in result.stdout
+    assert csv_path.read_text().startswith("standard,control,status,evidence_artifact,owner,date")
+    assert pdf_path.read_bytes().startswith(b"%PDF-1.4")
