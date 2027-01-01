@@ -4,8 +4,10 @@
     python -m forge_eval check --run evaluation/run.json \
         --dataset evaluation/golden.json --report evaluation-report.json
 
-`run` needs a target and a judge model, so it is an operator command. `check` is
-offline and deterministic, which is why CI runs it on every pull request.
+`run` needs a target and a judge model, so it is a live command; CI runs it when
+secrets are available and compares the result to `evaluation/run.json` with a
+tolerance band. `check` is offline and deterministic, which is why it is the
+required merge gate on every pull request.
 """
 
 from __future__ import annotations
@@ -105,13 +107,25 @@ def summarize(args: argparse.Namespace) -> int:
 def record(args: argparse.Namespace) -> int:
     dataset = Dataset.load(args.dataset)
     thresholds = gate.load_thresholds(args.thresholds)
+    baseline = None
+    if getattr(args, "baseline", None):
+        try:
+            baseline = gate.RecordedRun.load(args.baseline)
+        except (OSError, ValueError, KeyError) as exc:
+            raise gate.GateError(f"cannot load baseline {args.baseline}: {exc}") from exc
     judges = build_judges(args.judge_model, thresholds)
     target = build_target(args)
 
     run = gate.record(dataset, lambda case: answer(target, case), judges)
     run.save(args.out)
 
-    report = gate.summarize(run, thresholds, dataset_hash=dataset.content_hash)
+    report = gate.summarize(
+        run,
+        thresholds,
+        dataset_hash=dataset.content_hash,
+        baseline=baseline,
+        tolerance=args.tolerance if baseline is not None else 0.0,
+    )
     print(report.render())
     print(f"recorded {args.out}")
     if args.report:
@@ -136,6 +150,17 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--judge-model", default=None, help="defaults to OPENROUTER_MODEL")
     run.add_argument("--thresholds", default=DEFAULT_THRESHOLDS)
     run.add_argument("--out", default=DEFAULT_RUN)
+    run.add_argument(
+        "--baseline",
+        default=None,
+        help=f"recorded run to compare against for drift (e.g. {DEFAULT_RUN})",
+    )
+    run.add_argument(
+        "--tolerance",
+        type=float,
+        default=0.12,
+        help="allowed drop below the baseline mean, absorbing one flipped case (default: 0.12)",
+    )
     run.add_argument("--report", default=None, help="write the pass/fail artifact here")
     run.add_argument("--pdf", default=None, help="write a PDF version of the report here")
     run.set_defaults(handler=record)
