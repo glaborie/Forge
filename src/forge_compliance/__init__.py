@@ -18,6 +18,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .reliability import DEFAULT_WEIGHTS as DEFAULT_WEIGHTS
+from .reliability import DIMENSIONS as DIMENSIONS
+from .reliability import DimensionScore as DimensionScore
+from .reliability import ReliabilityDashboard as ReliabilityDashboard
+from .reliability import ReliabilityError as ReliabilityError
+from .reliability import ReliabilitySnapshot as ReliabilitySnapshot
+from .reliability import compute_reliability as compute_reliability
+from .reliability import weighted_geometric_mean as weighted_geometric_mean
+
 _SECTION = "## 8. Appendix"
 _ROW = re.compile(r"^\|\s*`([^`]+)`\s*\|")
 _OWASP_SECTION = "### 6.4 Detail: OWASP LLM Top 10"

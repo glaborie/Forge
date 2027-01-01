@@ -46,7 +46,35 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--csv", help="write the compliance report CSV here")
     parser.add_argument("--pdf", help="write the compliance report PDF here")
+    parser.add_argument(
+        "--reliability",
+        action="store_true",
+        help="render the reliability score dashboard from --history instead of the board report",
+    )
+    parser.add_argument(
+        "--history",
+        default=os.environ.get("FORGE_RELIABILITY_HISTORY"),
+        help="JSONL reliability snapshot history",
+    )
+    parser.add_argument(
+        "--html", help="with --reliability, write the self-contained HTML dashboard here"
+    )
     args = parser.parse_args(argv)
+
+    if args.reliability:
+        if not args.history:
+            print("error: --reliability needs --history (JSONL snapshots)", file=sys.stderr)
+            return 1
+        from .reliability import ReliabilityDashboard
+
+        dashboard = ReliabilityDashboard(args.history)
+        if not dashboard.snapshots():
+            print(f"error: no reliability snapshots in {args.history}", file=sys.stderr)
+            return 1
+        if args.html:
+            dashboard.save_html(args.html)
+        print(dashboard.to_markdown(), end="")
+        return 0
 
     try:
         items = json.load(sys.stdin)
