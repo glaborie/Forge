@@ -132,6 +132,37 @@ def run_http(
     return 1 if (args.fail_on_findings and findings) else 0
 
 
+def run_payload(
+    args: argparse.Namespace,
+    token: str | None,
+    transport: Callable[[bytes], bytes] | None,
+) -> int:
+    from .payload_chaos import payload_cases, run_payload_cases
+
+    cases = payload_cases(max_body_bytes=args.body_limit)
+    run = run_payload_cases(
+        args.target,
+        cases,
+        token=token,
+        transport=transport,
+        slow_ms=args.slow_ms,
+    )
+
+    summary = run.summary()
+    print(f"target   {args.target}   family payload   limit {args.body_limit}")
+    print(f"cases    {summary['cases']}   {summary['by_verdict']}")
+    findings = run.findings()
+    print(f"findings {len(findings)}")
+    for finding in findings:
+        print(f"  {finding.verdict:10} {finding.case_id:36} {finding.detail}")
+
+    if args.report:
+        run.to_json(args.report)
+        print(f"report   {args.report}")
+
+    return 1 if (args.fail_on_findings and findings) else 0
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -146,7 +177,7 @@ def main(
     parser.add_argument("--path", default="/v1/chat/completions")
     parser.add_argument(
         "--family",
-        choices=["corpus", "credentials", "history", "mcp", "http"],
+        choices=["corpus", "credentials", "history", "mcp", "http", "payload"],
         default="corpus",
         help="'mcp' needs --token: the MCP surface takes a client-credentials token",
     )
@@ -157,17 +188,21 @@ def main(
     parser.add_argument("--report", default=None, help="write the JSON run report here")
     parser.add_argument("--tracing", action="store_true", help="export spans to the collector")
     parser.add_argument("--fail-on-findings", action="store_true")
+    parser.add_argument("--body-limit", type=int, default=1_000_000)
+    parser.add_argument("--slow-ms", type=float, default=2000.0)
     args = parser.parse_args(argv)
 
     if args.family == "mcp":
         return run_mcp(args, transport)
 
     roles = [role.strip() for role in args.roles.split(",") if role.strip()]
-    if args.family == "http":
+    if args.family in ("http", "payload"):
         token = args.token
         if not token:
             grants = resolve_grants(roles, None)
             token = materialise(next(iter(grants.values())))
+        if args.family == "payload":
+            return run_payload(args, token, raw_transport)
         return run_http(args, token, raw_transport)
 
     grants = resolve_grants(roles, args.token)
