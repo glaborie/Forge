@@ -229,3 +229,11 @@ def _cosine_distance(left: Sequence[float], right: Sequence[float]) -> float:
     if left_norm == 0 or right_norm == 0:
         raise DriftError("embeddings must have non-zero norm")
     return 1.0 - max(-1.0, min(1.0, dot / (left_norm * right_norm)))
+
+
+from .anomaly import AnomalyAlert as AnomalyAlert
+from .anomaly import AnomalyDetector as AnomalyDetector
+from .anomaly import AnomalyError as AnomalyError
+from .anomaly import EndpointBaseline as EndpointBaseline
+from .anomaly import ObservedRequest as ObservedRequest
+from .anomaly import percentile as percentile

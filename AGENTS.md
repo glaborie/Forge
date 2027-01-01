@@ -530,6 +530,8 @@ Baseline as recorded: hallucination 0.89, faithfulness 0.89, relevance 1.00 over
 6.16 forge_drift (Python package, not a script)
 `DriftDetector(reference_window=100, threshold=0.2, method="psi", bins=10, alert=None)` compares current `TraceSample` values or embeddings against the last `reference_window` reference samples. `fit(samples)` validates and stores the reference; `check(samples)` returns a `DriftReport` with `score`, `drifted`, `reference_size`, `current_size` and `affected_trace_ids` (values outside the reference range, or embeddings whose cosine distance from the reference centroid exceeds the threshold). On a breach `drifted` is true and the optional `alert` callback receives the report.
 
+`AnomalyDetector(min_baseline=10, latency_factor=1.5, error_rate_delta=0.05, alert=None)` learns per-endpoint P95 latency and error-rate baselines with `fit(ObservedRequest(trace_id, endpoint, latency_ms, error=))`, then `check(requests)` returns `AnomalyAlert`s for latency P95 above `baseline * latency_factor` or error rate above `baseline + error_rate_delta`, each linking the offending `trace_ids`; `baselines`/`baseline(endpoint)` expose the learned values.
+
 Methods: `psi` and `ks` operate on scalar `TraceSample.value`; `embedding` uses centroid cosine distance over `TraceSample.embedding`. The same math is exported as `psi(...)`, `ks(...)` and `embedding_distance(...)`; missing, mismatched or non-finite samples raise `DriftError`.
 
 7. Known API gotchas
