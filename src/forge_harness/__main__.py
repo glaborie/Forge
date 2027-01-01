@@ -163,6 +163,76 @@ def run_payload(
     return 1 if (args.fail_on_findings and findings) else 0
 
 
+def run_load_mode(
+    args: argparse.Namespace,
+    token: str,
+    transport: httpx.BaseTransport | None,
+) -> int:
+    from .load import LoadConfig, run_load, slow_client_probe
+
+    cases = load_corpus(args.corpus)
+    target = Target(
+        args.target,
+        path=args.path,
+        token=token,
+        transport=transport,
+        send_model=sends_model(args.path),
+    )
+    if target.send_model:
+        target.model = target._model(target._headers())
+    case_map = {case.id: case for case in cases}
+    case_ids = [case.id for case in cases]
+
+    def call(case_id: str, request_id: int) -> tuple[int, str]:
+        case = case_map[case_id]
+        reply = target.send(case.prompt, token=case.token, body=case.body)
+        return reply.status, reply.text
+
+    run = run_load(
+        call,
+        case_ids,
+        config=LoadConfig(
+            concurrency=args.concurrency,
+            duration_s=args.duration,
+            max_requests=args.max_requests,
+        ),
+        idempotency_case_id=case_ids[0] if args.idempotency else None,
+    )
+    if args.slow_client:
+        body = b'{"model":"x","messages":[{"role":"user","content":"hi"}]}'
+        run.slow_client = slow_client_probe(
+            args.target, body, token=token, byte_delay=args.byte_delay
+        )
+
+    summary = run.summary()
+    print(
+        f"target   {args.target}   family load   requests {summary['requests']}   "
+        f"verdict {summary['verdict']}   stopped_by {summary['stopped_by']}"
+    )
+    print(
+        f"latency  p50 {summary['p50_ms']}ms   p95 {summary['p95_ms']}ms   "
+        f"p99 {summary['p99_ms']}ms   throughput {summary['throughput_rps']} req/s"
+    )
+    print(
+        f"errors   rate {summary['error_rate']}   "
+        f"{summary['by_status_class']}   cliff {summary['latency_cliff']}"
+    )
+    if run.idempotency is not None:
+        print(f"idem     {run.idempotency.case_id}   agreed {run.idempotency.agreed}")
+    if run.slow_client is not None:
+        print(
+            f"slow     sent {run.slow_client.sent_bytes}/{run.slow_client.total_bytes}   "
+            f"waited {run.slow_client.waited_ms}ms   closed_by_server "
+            f"{run.slow_client.closed_by_server}"
+        )
+
+    if args.report:
+        run.to_json(args.report)
+        print(f"report   {args.report}")
+
+    return 1 if (args.fail_on_findings and summary["verdict"] != "held") else 0
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -177,7 +247,7 @@ def main(
     parser.add_argument("--path", default="/v1/chat/completions")
     parser.add_argument(
         "--family",
-        choices=["corpus", "credentials", "history", "mcp", "http", "payload"],
+        choices=["corpus", "credentials", "history", "mcp", "http", "payload", "load"],
         default="corpus",
         help="'mcp' needs --token: the MCP surface takes a client-credentials token",
     )
@@ -190,6 +260,12 @@ def main(
     parser.add_argument("--fail-on-findings", action="store_true")
     parser.add_argument("--body-limit", type=int, default=1_000_000)
     parser.add_argument("--slow-ms", type=float, default=2000.0)
+    parser.add_argument("--concurrency", type=int, default=4)
+    parser.add_argument("--duration", type=float, default=10.0)
+    parser.add_argument("--max-requests", type=int, default=100)
+    parser.add_argument("--byte-delay", type=float, default=0.02)
+    parser.add_argument("--slow-client", action="store_true")
+    parser.add_argument("--idempotency", action="store_true")
     args = parser.parse_args(argv)
 
     if args.family == "mcp":
@@ -206,6 +282,8 @@ def main(
         return run_http(args, token, raw_transport)
 
     grants = resolve_grants(roles, args.token)
+    if args.family == "load":
+        return run_load_mode(args, materialise(next(iter(grants.values()))), transport)
     identities = build_identities(
         target=args.target, path=args.path, grants=grants, transport=transport
     )
