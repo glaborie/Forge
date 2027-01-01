@@ -13,8 +13,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 
-if [[ "${1:-}" == "--owasp" ]]; then
-    exec python3 -m forge_compliance --matrix "$ROOT/MATRIX.md" --owasp
+if [[ "${1:-}" == --* ]]; then
+    exec python3 -m forge_compliance --matrix "$ROOT/MATRIX.md" "$@"
 fi
 
 SELECTION="${1:-${FORGE_FRAMEWORKS:-}}"

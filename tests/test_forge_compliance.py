@@ -6,8 +6,11 @@ import pytest
 
 from forge_compliance import (
     UnknownFramework,
+    build_compliance_report,
     build_owasp_report,
     build_package,
+    compliance_csv,
+    compliance_pdf,
     owasp_categories,
     split_selection,
     vocabulary,
@@ -116,3 +119,60 @@ def test_owasp_report_covers_done_controls_and_highlights_missing_categories() -
     assert "- **LLM03 Supply Chain** — no Forge control mapped" in report
     assert "- **LLM06 Excessive Agency** — no story for D4" in report
     assert "LLM10" in report
+
+
+def test_compliance_report_includes_contract_fields_and_gaps_by_standard() -> None:
+    items = [
+        {
+            "type": "Issue",
+            "number": 57,
+            "title": "H4. Reconcile the audit ledger",
+            "status": "Backlog",
+            "standard": "EU AI Act",
+            "url": "https://example.test/57",
+            "assignees": "glaborie",
+            "date": "2026-11-21T10:00:00Z",
+            "artifact": "",
+        },
+        {
+            "type": "Issue",
+            "number": 19,
+            "title": "D2. Deploy output guardrails",
+            "status": "Done",
+            "standard": "Swiss FADP",
+            "url": "https://example.test/19",
+            "artifact": "https://example.test/pr/20",
+            "owner": "alice",
+            "date": "2026-11-21T12:00:00Z",
+        },
+        {
+            "type": "Issue",
+            "number": 50,
+            "title": "Internal story",
+            "status": "Done",
+            "standard": "N/A",
+            "url": "",
+        },
+    ]
+
+    report = build_compliance_report(items)
+    assert "| Standard | Control | Status | Evidence artifact | Owner | Date |" in report
+    assert (
+        "| EU AI Act | [57](https://example.test/57) H4. Reconcile the audit ledger "
+        "| Backlog | https://example.test/57 | glaborie | 2026-11-21T10:00:00Z |" in report
+    )
+    assert (
+        "| Swiss FADP | [19](https://example.test/19) D2. Deploy output guardrails "
+        "| Done | https://example.test/pr/20 | alice | 2026-11-21T12:00:00Z |" in report
+    )
+    assert "Internal story" not in report
+    assert "- **EU AI Act** — 1 gap(s): [57](https://example.test/57)" in report
+    assert "Swiss FADP" not in report.split("## Gaps by standard")[1]
+
+    csv_text = compliance_csv(items)
+    assert csv_text.splitlines()[0] == ("standard,control,status,evidence_artifact,owner,date")
+    assert "EU AI Act," in csv_text
+
+    pdf = compliance_pdf(items)
+    assert pdf.startswith(b"%PDF-1.4")
+    assert pdf.rstrip().endswith(b"%%EOF")

@@ -63,6 +63,10 @@ gh api graphql --paginate -f query='
                 state
                 parent { number title }
                 blockedBy(first: 20) { nodes { number title state } }
+                assignees(first: 10) { nodes { login } }
+                updatedAt
+                closedAt
+                closedByPullRequestsReferences(first: 10) { nodes { url } }
               }
               ... on PullRequest { number title url state }
               ... on DraftIssue { title }
@@ -100,6 +104,9 @@ gh api graphql --paginate -f query='
          epic: (.content.parent.title // null),
          blockedby: ([.content.blockedBy.nodes[]?.title] | join("; ")),
          blockedbyopen: ([.content.blockedBy.nodes[]? | select(.state != "CLOSED") | .title] | join("; ")),
+         assignees: ([.content.assignees.nodes[]?.login] | join("; ")),
+         date: (.content.closedAt // .content.updatedAt // ""),
+         artifact: ([.content.closedByPullRequestsReferences.nodes[]?.url] | join("; ")),
          fields: (
            .fieldValues.nodes
            | map(select(.field?.name != null) | {

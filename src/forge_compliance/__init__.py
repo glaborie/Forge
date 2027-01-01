@@ -10,6 +10,8 @@ same function without shelling out or reimplementing the report.
 
 from __future__ import annotations
 
+import csv
+import io
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -155,6 +157,114 @@ def build_owasp_report(items: Iterable[dict[str, Any]], matrix_path: str | Path)
         "",
     ]
     return "\n".join(out)
+
+
+def _compliance_rows(
+    items: Iterable[dict[str, Any]],
+) -> list[tuple[str, int, dict[str, Any]]]:
+    rows: list[tuple[str, int, dict[str, Any]]] = []
+    for item in items:
+        if item.get("type") != "Issue":
+            continue
+        claims = [part.strip() for part in (item.get("standard") or "").split(";") if part.strip()]
+        for name in claims:
+            if name == "N/A":
+                continue
+            rows.append((name, int(item.get("number") or 0), item))
+    rows.sort(key=lambda row: (row[0], row[1]))
+    return rows
+
+
+def _compliance_fields(item: dict[str, Any]) -> tuple[str, str, str, str, str]:
+    number = item.get("number")
+    url = item.get("url") or ""
+    control = f"[{number}]({url}) {(item.get('title') or '').strip()}" if url else str(number)
+    status = str(item.get("status") or "")
+    artifact = str(item.get("artifact") or url)
+    owner = str(item.get("assignees") or item.get("owner") or "unassigned")
+    date = str(
+        item.get("date")
+        or item.get("closedat")
+        or item.get("updatedat")
+        or item.get("updatedAt")
+        or ""
+    )
+    return control, status, artifact, owner, date
+
+
+def build_compliance_report(items: Iterable[dict[str, Any]]) -> str:
+    """Audit-ready markdown report: standard, control, status, evidence, owner, date."""
+    rows = _compliance_rows(items)
+    out = [
+        "# Audit-ready compliance report",
+        "",
+        "| Standard | Control | Status | Evidence artifact | Owner | Date |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- |",
+    ]
+    gaps: dict[str, list[str]] = {}
+    for standard, _, item in rows:
+        control, status, artifact, owner, date = _compliance_fields(item)
+        cells = [standard, control, status, artifact, owner, date]
+        out.append("| " + " | ".join(cell.replace("|", "\\|") for cell in cells) + " |")
+        if status.lower() != "done":
+            gaps.setdefault(standard, []).append(f"{control} ({status or 'no status'})")
+    out += ["", "## Gaps by standard", ""]
+    if not gaps:
+        out.append("No gaps: every control is Done.")
+    else:
+        for standard in sorted(gaps):
+            out.append(
+                f"- **{standard}** — {len(gaps[standard])} gap(s): " + "; ".join(gaps[standard])
+            )
+    out.append("")
+    return "\n".join(out)
+
+
+def compliance_csv(items: Iterable[dict[str, Any]]) -> str:
+    """The compliance report rows as CSV."""
+    buffer = io.StringIO(newline="")
+    writer = csv.writer(buffer)
+    writer.writerow(["standard", "control", "status", "evidence_artifact", "owner", "date"])
+    for standard, _, item in _compliance_rows(items):
+        control, status, artifact, owner, date = _compliance_fields(item)
+        writer.writerow([standard, control, status, artifact, owner, date])
+    return buffer.getvalue()
+
+
+def compliance_pdf(items: Iterable[dict[str, Any]]) -> bytes:
+    """The compliance report as a minimal single-page PDF, same writer as forge_eval."""
+    lines = build_compliance_report(items).splitlines()
+    commands = ["BT", "/F1 7 Tf", "30 810 Td", "10 TL"]
+    for line in lines:
+        escaped = line[:180].replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        commands.append(f"({escaped.encode('latin-1', 'replace').decode('latin-1')}) Tj T*")
+    commands.append("ET")
+    stream = "\n".join(commands).encode("latin-1", "replace")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        (
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] "
+            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"
+        ),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for index, obj in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out.extend(f"{index} 0 obj\n".encode())
+        out.extend(obj)
+        out.extend(b"\nendobj\n")
+    xref = len(out)
+    out.extend(f"xref\n0 {len(objects) + 1}\n".encode())
+    out.extend(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        out.extend(f"{offset:010d} 00000 n \n".encode())
+    out.extend(f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n".encode())
+    out.extend(f"startxref\n{xref}\n%%EOF\n".encode())
+    return bytes(out)
 
 
 def split_selection(selection: str) -> list[str]:

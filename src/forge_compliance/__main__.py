@@ -7,7 +7,16 @@ import json
 import os
 import sys
 
-from . import UnknownFramework, build_owasp_report, build_package, split_selection, vocabulary
+from . import (
+    UnknownFramework,
+    build_compliance_report,
+    build_owasp_report,
+    build_package,
+    compliance_csv,
+    compliance_pdf,
+    split_selection,
+    vocabulary,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -30,6 +39,13 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="emit the OWASP LLM Top 10 evidence report instead of the framework index",
     )
+    parser.add_argument(
+        "--compliance",
+        action="store_true",
+        help="emit the audit-ready compliance report (standard, control, status, evidence, owner, date)",
+    )
+    parser.add_argument("--csv", help="write the compliance report CSV here")
+    parser.add_argument("--pdf", help="write the compliance report PDF here")
     args = parser.parse_args(argv)
 
     try:
@@ -46,6 +62,16 @@ def main(argv: list[str] | None = None) -> int:
             print("error: --owasp needs --matrix (MATRIX.md) for the §6.4 mapping", file=sys.stderr)
             return 1
         print(build_owasp_report(items, args.matrix), end="")
+        return 0
+
+    if args.compliance:
+        if args.csv:
+            with open(args.csv, "w", newline="", encoding="utf-8") as handle:
+                handle.write(compliance_csv(items))
+        if args.pdf:
+            with open(args.pdf, "wb") as handle:
+                handle.write(compliance_pdf(items))
+        print(build_compliance_report(items), end="")
         return 0
 
     identifiers = vocabulary(args.matrix) if args.matrix else None

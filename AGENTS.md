@@ -130,6 +130,9 @@ title, number, url, state	issue identity
 epic	parent issue title, or null
 blockedby	`"; "`-joined titles of open and closed blockers, or ""
 blockedbyopen	`"; "`-joined titles of open blockers, or ""
+assignees	`"; "`-joined assignee logins, or ""
+date	issue `closedAt` when closed, else `updatedAt`
+artifact	`"; "`-joined URLs of pull requests that closed the issue, or ""
 status, priority, dimension, phase, standard, milestone	field values, keyed by the sanitized field name
 Never pipe this through `.items[]`. The root is `.[]`.
 
@@ -439,6 +442,8 @@ markdown = build_package(
 It indexes controls; it does not assert coverage, because the artifact proving a control is named in the story. A selection with no controls prints `No control references the selected frameworks.` and exits 0, so an empty result is visible rather than silently empty. A bare object (`{"items": …}`) is rejected with the `.items[]` hint and invalid JSON exits 1.
 
 `./scripts/fetch-items.sh 5 | ./scripts/evidence-package.sh --owasp` emits the OWASP LLM Top 10 evidence report in the same markdown form, via `forge_compliance.build_owasp_report(items, "MATRIX.md")`. Categories and their mapped controls come from MATRIX.md §6.4 (`owasp_categories`), stories are matched by title prefix, a category is `covered` only when at least one mapped story is `Done`, and the `Missing categories` section lists every category without Done evidence and why. Findings in `forge_guard` and `forge_harness` already carry their OWASP category on every finding.
+
+`./scripts/fetch-items.sh 5 | ./scripts/evidence-package.sh --compliance [--csv report.csv] [--pdf report.pdf]` emits the G2 audit-ready compliance report: one row per `(standard, control)` with status, evidence artifact (closing PR URLs, falling back to the issue URL), owner (assignees joined, or `unassigned`), and date, followed by a `Gaps by standard` section listing every non-Done control. `N/A` internal stories are excluded. The same rows export via `forge_compliance.compliance_csv(items)` and `compliance_pdf(items)`; the PDF uses the same minimal single-page writer as `forge_eval`.
 
 6.12 forge_resilience (Python package, not a script)
 `CircuitBreaker(failure_threshold=5, reset_timeout=30.0)` counts consecutive failures and opens once the threshold is reached. While open it refuses calls; after `reset_timeout` one trial is allowed, and success closes it while failure reopens it with a fresh timer. `clock` is injectable so the recovery path is tested without sleeping.

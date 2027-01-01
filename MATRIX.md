@@ -323,6 +323,13 @@ The OWASP LLM Top 10 security evidence report uses the same board snapshot and t
 ./scripts/fetch-items.sh 5 | ./scripts/evidence-package.sh --owasp > owasp-report.md
 ```
 
+The audit-ready compliance report (G2) adds status, evidence artifact, owner, date and gaps by standard, with CSV and PDF export:
+
+```bash
+./scripts/fetch-items.sh 5 | ./scripts/evidence-package.sh --compliance \
+    --csv compliance.csv --pdf compliance.pdf > compliance.md
+```
+
 **Applicability is the operator's decision, not the tool's.** Forge does not detect a sector or a jurisdiction and does not decide that FINMA applies because the target looks like a bank; the same is true of Annex III uses under the EU AI Act. The operator selects the frameworks, the selection is checked against the §8 vocabulary, and the generated package records it in its header so an auditor can see what was claimed and by whom. A package is not evidence that the selection was right — only that it was made.
 
 The package indexes the controls that claim a standard. It does not assert that their evidence is complete — the artifact that proves each control is named in the story.
