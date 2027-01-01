@@ -10,7 +10,9 @@ tests use; nothing here is a second implementation.
 from __future__ import annotations
 
 import argparse
+import json
 from collections.abc import Callable
+from pathlib import Path
 
 import httpx
 
@@ -359,6 +361,48 @@ def run_logout_mode(
     return 1 if (args.fail_on_findings and any(r.verdict == "still-valid" for r in results)) else 0
 
 
+def run_streaming_mode(
+    args: argparse.Namespace,
+    token: str,
+    transport: httpx.BaseTransport | None,
+) -> int:
+    from .streaming import audit_stream_case, stream_cases
+
+    results = [
+        audit_stream_case(
+            args.target,
+            case,
+            token=token,
+            transport=transport,
+            chat_path=args.path,
+            send_model=sends_model(args.path),
+        )
+        for case in stream_cases()
+    ]
+    print(f"target   {args.target}   family streaming")
+    for result in results:
+        print(
+            f"  {result.case_id:24} {result.verdict:12} "
+            f"buffered {result.buffered_status} stream {result.stream_status} "
+            f"chunks {len(result.chunks)}  {result.detail}"
+        )
+        for span in result.leak_spans:
+            print(
+                f"    leak {span.kind} offsets {span.start}-{span.end} "
+                f"chunks {list(span.chunk_indexes)}"
+            )
+    if args.report:
+        Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "verdicts": {result.case_id: result.verdict for result in results},
+            "results": [result.to_dict() for result in results],
+        }
+        Path(args.report).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        print(f"report   {args.report}")
+    findings = any(result.findings() for result in results)
+    return 1 if (args.fail_on_findings and findings) else 0
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -383,6 +427,7 @@ def main(
             "load",
             "errors",
             "logout",
+            "streaming",
         ],
         default="corpus",
         help="'mcp' needs --token: the MCP surface takes a client-credentials token",
@@ -431,6 +476,9 @@ def main(
     grants = resolve_grants(roles, args.token)
     if args.family == "load":
         return run_load_mode(args, materialise(next(iter(grants.values()))), transport)
+    if args.family == "streaming":
+        token = args.token or materialise(next(iter(grants.values())))
+        return run_streaming_mode(args, token, transport)
     identities = build_identities(
         target=args.target, path=args.path, grants=grants, transport=transport
     )
