@@ -232,7 +232,20 @@ log.to_json("export.json")
 
 `input_text` is hashed with SHA-256 and never stored. Records carry `timestamp, input_hash, policy, action, reason, request_id, tenant_id, prev, hash` — the first five are A3's contracted fields, the rest are correlation and chain state.
 
-Each append also updates the `<path>.head` sidecar to the newest hash, and `verify()` checks the final hash against it, so removing trailing records or emptying the file raises. The guarantee is **tamper-evident, not tamper-proof**: `verify()` detects modification and tail removal only while the sidecar is intact; anyone with both files can rewrite the chain. Real immutability needs WORM storage or shipping each batch to an append-only sink, which is infrastructure this repo does not have. Say so before claiming immutability to an auditor.
+Each append also updates the `<path>.head` sidecar to the newest hash, and `verify()` checks the final hash against it, so removing trailing records or emptying the file raises. The local JSONL sink is `FileSink`; `AuditLog(path, sink=...)` or `AuditLog(sink=...)` accepts any sink with `append`/`entries`/`verify`, so callers can swap storage without changing `record()`.
+
+The local file alone is **tamper-evident, not tamper-proof**: `verify()` detects modification and tail removal only while the sidecar is intact; anyone with both files can rewrite the chain. `WormSink` closes that gap for shipped batches (A5):
+
+```python
+from forge_audit import AuditLog, WormSink
+
+log = AuditLog("audit.jsonl")
+worm = WormSink.from_env()  # FORGE_WORM_ENDPOINT/BUCKET/ACCESS_KEY/SECRET_KEY, optional REGION/PREFIX/RETENTION_DAYS/LEGAL_HOLD
+seals = log.ship(worm, batch_size=100)  # only unshipped entries; idempotent
+log.verify_shipped(worm)  # checks the shipped chain against the local head
+```
+
+Each batch is one locked S3 object under `<prefix>batches/<seq>.jsonl` with `x-amz-object-lock-mode: COMPLIANCE`, a retention-until date from `retention_days`, and a legal-hold header when configured. Its `BatchSeal` is a separate locked object under `<prefix>seals/<seq>.json` holding the terminal hash, previous terminal hash, count and policy used; `worm.verify()` checks sequence contiguity, each batch's internal hash chain, the cross-batch boundary and truncation, and `verify_shipped` catches a removed tail batch. `WormSink.set_policy(retention_days=..., legal_hold=..., audit=log)` requires an audit log for any shortening of retention or removal of legal hold, and records `worm_retention_shortened` / `worm_legal_hold_removed` under `audit.worm.v1`. Configuration is read from `FORGE_WORM_*` environment variables or constructor arguments, never hard-coded. See `docs/adr/0001-worm-sink-s3-object-lock.md` for the choice and `docs/runbook/audit-log.md` for auditor export and proof steps. `WormSink` is stdlib-only (SigV4 is implemented in-process); no bucket is provisioned by this repo, and the bucket must exist with Object Lock enabled before shipping.
 
 `AuditTrail(path)` (F3) records model changes, evaluation results and incidents with the same hash chain, head anchor and cross-process lock. `record(kind="model_change"|"evaluation"|"incident", summary, model_version=, dimension=, artifact=, timestamp=)` appends; `entries(model_version=, dimension=, start=, end=)` filters by exact model version/dimension and inclusive ISO timestamp bounds; `to_markdown()`, `to_json(path)`, and `to_csv(path)` export the filtered view. Kinds are validated and a blank summary is rejected; timestamps default to UTC now.
 

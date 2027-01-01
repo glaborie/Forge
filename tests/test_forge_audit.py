@@ -121,16 +121,16 @@ def test_two_processes_appending_concurrently_produce_one_valid_chain(tmp_path: 
     start = tmp_path / "start"
     worker = """
 import sys, time
-from forge_audit import AuditLog
+from forge_audit import AuditLog, FileSink
 
 path, name, count, start = sys.argv[1:5]
-original = AuditLog._last_hash
+original = FileSink._last_hash
 
 def slow(self):
     time.sleep(0.005)
     return original(self)
 
-AuditLog._last_hash = slow
+FileSink._last_hash = slow
 while not __import__("pathlib").Path(start).exists():
     time.sleep(0.001)
 log = AuditLog(path)
