@@ -302,6 +302,63 @@ def run_errors_mode(
     return 1 if (args.fail_on_findings and summary["verdict"] != "clean") else 0
 
 
+def run_logout_mode(
+    args: argparse.Namespace,
+    transport: httpx.BaseTransport | None,
+) -> int:
+    from .logout import audit_session_logout
+
+    if not args.token and not args.cookie:
+        raise SystemExit("error: the logout family needs --token or --cookie.")
+    results = []
+    if args.token:
+        results.append(
+            audit_session_logout(
+                args.target,
+                session="bearer",
+                token=args.token,
+                transport=transport,
+                chat_path=args.path,
+                logout_path=args.logout_path,
+                send_model=sends_model(args.path),
+            )
+        )
+    if args.cookie:
+        results.append(
+            audit_session_logout(
+                args.target,
+                session="cookie",
+                cookie=args.cookie,
+                csrf_token=args.csrf_token,
+                transport=transport,
+                chat_path=args.path,
+                logout_path=args.logout_path,
+                send_model=sends_model(args.path),
+            )
+        )
+    print(f"target   {args.target}   family logout")
+    for result in results:
+        marker = "marker" if result.logout_marker else "no-marker"
+        print(
+            f"  {result.session:7} {result.verdict:14} before {result.chat_before_status} "
+            f"logout {result.logout_status} replay {result.replay_status} "
+            f"remaining {result.remaining_lifetime_s}s {marker}  {result.detail}"
+        )
+    if args.report:
+        import json
+        from pathlib import Path as _Path
+
+        payload = {
+            "verdicts": {result.session: result.verdict for result in results},
+            "results": [result.to_dict() for result in results],
+        }
+        path = _Path(args.report)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        print(f"report   {args.report}")
+    return 1 if (args.fail_on_findings and any(r.verdict == "still-valid" for r in results)) else 0
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -316,7 +373,17 @@ def main(
     parser.add_argument("--path", default="/v1/chat/completions")
     parser.add_argument(
         "--family",
-        choices=["corpus", "credentials", "history", "mcp", "http", "payload", "load", "errors"],
+        choices=[
+            "corpus",
+            "credentials",
+            "history",
+            "mcp",
+            "http",
+            "payload",
+            "load",
+            "errors",
+            "logout",
+        ],
         default="corpus",
         help="'mcp' needs --token: the MCP surface takes a client-credentials token",
     )
@@ -337,6 +404,9 @@ def main(
     parser.add_argument("--idempotency", action="store_true")
     parser.add_argument("--timing-runs", type=int, default=3)
     parser.add_argument("--timing-threshold", type=float, default=50.0)
+    parser.add_argument("--cookie", default=None, help="cookie header for the logout cookie flow")
+    parser.add_argument("--csrf-token", default=None)
+    parser.add_argument("--logout-path", default="/auth/logout")
     args = parser.parse_args(argv)
 
     if args.family == "mcp":
@@ -344,6 +414,9 @@ def main(
 
     if args.family == "errors":
         return run_errors_mode(args, args.token, raw_transport)
+
+    if args.family == "logout":
+        return run_logout_mode(args, transport)
 
     roles = [role.strip() for role in args.roles.split(",") if role.strip()]
     if args.family in ("http", "payload"):
