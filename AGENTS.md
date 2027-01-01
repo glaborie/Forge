@@ -179,6 +179,7 @@ The same call also emits metrics, so dashboards never derive them from spans:
 | `gen_ai.client.token.usage` | counter | {token} | + `gen_ai.token.type` = input/output |
 | `forge.llm.cost.usd` | counter | — | `gen_ai.request.model`, `tenant.id` |
 | `forge.llm.calls` | counter | {call} | + `error` = true/false |
+| `forge.circuit_breaker.open` | observable gauge | 1 | `breaker` = name; 1 while open or half-open, 0 while closed |
 
 `tenant.id` reaches the outbound call and its metrics through a `ContextVar` set by the inbound middleware, so callers never thread it through.
 
@@ -446,6 +447,8 @@ answer = breaker.call(lambda: provider.complete(prompt), fallback=lambda: SAFE_R
 `fallback` covers both cases the story names — another model, or a canned safe response — and is used either when the breaker is open or when the call itself fails. Without it, an open breaker raises `CircuitOpen` rather than returning a silent empty answer, and a failed call re-raises the provider error: a degradation must stay visible.
 
 Retries belong to the caller, because a retry policy that conflicts with the breaker's timer is worse than either alone.
+
+`forge_otel.instrument_circuit_breaker(breaker, name="default")` exports its state as the `forge.circuit_breaker.open` gauge; call it after `init_tracing`. The breaker library stays free of OpenTelemetry. In Prometheus, a breaker open for 5m is `forge_circuit_breaker_open == 1` with `for: 5m`, and repeated short outages are `changes(forge_circuit_breaker_open[1h]) > 10` (> 5 trips/hour). Both rules and the dashboard panel ship in `deploy/`.
 
 `BudgetLimiter(limits, on_alert=None, mode="block"|"throttle")` adds per-tenant (`tenant:<id>`) and per-workload (`workload:<name>`) token/cost budgets. `BudgetLimit(max_tokens=, max_cost=, soft_tokens=, soft_cost=, soft_ratio=0.8)` defaults the soft alert to 80% of hard and validates non-negative soft≤hard values. `record(tenant, workload, tokens=, cost=)` accumulates usage and raises `soft` then `hard` `BudgetAlert`s once per threshold (80% and 100%), calling `on_alert`; `check(tenant, workload)` returns a `BudgetDecision` that blocks or throttles at the hard limit; `spend_by_tenant()` aggregates tokens/cost for the dashboard.
 

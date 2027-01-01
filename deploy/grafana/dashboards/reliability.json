@@ -264,9 +264,9 @@
     },
     {
       "id": 7,
-      "type": "stat",
-      "title": "Circuit-breaker trips \u2014 pending E1",
-      "description": "No producer yet. E1 (circuit breakers and fallback behaviour) adds forge.circuit_breaker.trips; the alert rule in deploy/prometheus/alerts.yml is already written and commented out.",
+      "type": "timeseries",
+      "title": "Circuit breaker \u2014 1 = open or half-open, 0 = closed",
+      "description": "Sustained outage: forge_circuit_breaker_open == 1 for 5m. Repeated short outages: changes(forge_circuit_breaker_open[1h]) > 10 (> 5 trips/hour, MATRIX.md 3.3).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -277,19 +277,39 @@
         "x": 0,
         "y": 24
       },
-      "options": {
-        "textMode": "value",
-        "colorMode": "none",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "vector(0)"
+          "legendFormat": "{{breaker}} state",
+          "expr": "max by (breaker) (forge_circuit_breaker_open)"
+        },
+        {
+          "refId": "B",
+          "legendFormat": "{{breaker}} trips in range",
+          "expr": "max by (breaker) (changes(forge_circuit_breaker_open[$__range]) / 2)"
         }
       ]
     }

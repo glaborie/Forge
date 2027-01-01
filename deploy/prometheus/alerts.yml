@@ -5,6 +5,7 @@
 #   gen_ai.client.operation.duration -> gen_ai_client_operation_duration_seconds_bucket (seconds)
 #   gen_ai.client.token.usage        -> gen_ai_client_token_usage_total
 #   forge.llm.calls                  -> forge_llm_calls_total{error="true|false"}
+#   forge.circuit_breaker.open       -> forge_circuit_breaker_open{breaker="default"}
 #
 # Delivery is out of scope: without an Alertmanager these rules fire visibly in
 # Prometheus and in the Grafana alert list, but nobody is paged.
@@ -47,8 +48,22 @@ groups:
           summary: "Average tokens per request above 10,000"
           description: "The per-request token budget is 10,000 (MATRIX.md 3.3)."
 
-      # Circuit-breaker trips are not emitted yet: E1 owns that producer. Enable
-      # this rule when E1 lands and forge_otel exports forge.circuit_breaker.trips.
-      # - alert: CircuitBreakerTrips
-      #   expr: increase(forge_circuit_breaker_trips_total[1h]) > 5
-      #   for: 0m
+      - alert: CircuitBreakerStuckOpen
+        expr: forge_circuit_breaker_open == 1
+        for: 5m
+        labels:
+          severity: critical
+          standard: "ISO/IEC 42001"
+        annotations:
+          summary: "Circuit breaker open for 5 minutes"
+          description: "Breaker {{ $labels.breaker }} has been open or half-open for 5m."
+
+      - alert: CircuitBreakerTripping
+        expr: changes(forge_circuit_breaker_open[1h]) > 10
+        for: 0m
+        labels:
+          severity: warning
+          standard: "ISO/IEC 42001"
+        annotations:
+          summary: "Circuit breaker trips more than 5 times per hour"
+          description: "Breaker {{ $labels.breaker }} opened more than 5 times in 1h (MATRIX.md 3.3)."
