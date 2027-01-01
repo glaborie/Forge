@@ -33,6 +33,9 @@ class TrailEntry:
     artifact: str
     prev: str
     hash: str
+    failure_mode: str = ""
+    regression_test: str = ""
+    fixed: bool = False
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> TrailEntry:
@@ -45,7 +48,22 @@ class TrailEntry:
             artifact=data.get("artifact", ""),
             prev=data["prev"],
             hash=data["hash"],
+            failure_mode=data.get("failure_mode", ""),
+            regression_test=data.get("regression_test", ""),
+            fixed=bool(data.get("fixed", False)),
         )
+
+
+def _entry_dict(entry: TrailEntry) -> dict[str, Any]:
+    """Hash payload; optional fields absent when empty, so older trails still verify."""
+    data = asdict(entry)
+    if not entry.failure_mode:
+        data.pop("failure_mode", None)
+    if not entry.regression_test:
+        data.pop("regression_test", None)
+    if not entry.fixed:
+        data.pop("fixed", None)
+    return data
 
 
 def _as_time(value: str | datetime) -> datetime:
@@ -75,11 +93,21 @@ class AuditTrail:
         dimension: str = "",
         artifact: str = "",
         timestamp: str | None = None,
+        failure_mode: str = "",
+        regression_test: str = "",
+        fixed: bool = False,
     ) -> TrailEntry:
         if kind not in KINDS:
             raise ValueError(f"unknown trail kind: {kind!r}; expected one of {', '.join(KINDS)}")
         if not summary.strip():
             raise ValueError("summary must not be empty")
+        failure_mode = failure_mode.strip()
+        regression_test = regression_test.strip()
+        if kind != "incident" and (failure_mode or regression_test or fixed):
+            raise ValueError("failure_mode, regression_test and fixed apply to incidents only")
+        fixed = bool(fixed or regression_test)
+        if fixed and not regression_test:
+            raise ValueError("a fixed incident must link a regression_test")
         with self._lock, self.path.open("a", encoding="utf-8") as handle:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
             try:
@@ -93,8 +121,12 @@ class AuditTrail:
                     artifact=artifact,
                     prev=prev,
                     hash="",
+                    failure_mode=failure_mode,
+                    regression_test=regression_test,
+                    fixed=fixed,
                 )
-                entry = TrailEntry(**{**asdict(entry), "hash": _digest(asdict(entry))})
+                payload = _entry_dict(entry)
+                entry = TrailEntry(**{**asdict(entry), "hash": _digest(payload)})
                 handle.write(json.dumps(asdict(entry), sort_keys=True) + "\n")
                 handle.flush()
                 os.fsync(handle.fileno())
@@ -102,6 +134,33 @@ class AuditTrail:
                 return entry
             finally:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+    def record_incident(
+        self,
+        *,
+        failure_mode: str,
+        summary: str,
+        regression_test: str = "",
+        fixed: bool = False,
+        model_version: str = "",
+        dimension: str = "",
+        artifact: str = "",
+        timestamp: str | None = None,
+    ) -> TrailEntry:
+        """Append a tagged incident; a fixed incident requires a regression test."""
+        if not failure_mode.strip():
+            raise ValueError("an incident must be tagged with a failure_mode")
+        return self.record(
+            kind="incident",
+            summary=summary,
+            model_version=model_version,
+            dimension=dimension,
+            artifact=artifact,
+            timestamp=timestamp,
+            failure_mode=failure_mode,
+            regression_test=regression_test,
+            fixed=fixed,
+        )
 
     def _write_head(self, head: str) -> None:
         temporary = self.head_path.with_name(self.head_path.name + ".tmp")
@@ -129,6 +188,7 @@ class AuditTrail:
         *,
         model_version: str | None = None,
         dimension: str | None = None,
+        kind: str | None = None,
         start: str | datetime | None = None,
         end: str | datetime | None = None,
     ) -> list[TrailEntry]:
@@ -140,6 +200,8 @@ class AuditTrail:
             if model_version is not None and entry.model_version != model_version:
                 continue
             if dimension is not None and entry.dimension != dimension:
+                continue
+            if kind is not None and entry.kind != kind:
                 continue
             when = _as_time(entry.timestamp)
             if start_at is not None and when < start_at:
@@ -158,7 +220,7 @@ class AuditTrail:
                 raise ValueError(
                     f"record {number}: broken chain, prev={entry.prev!r} expected {prev!r}"
                 )
-            payload = {**asdict(entry), "hash": ""}
+            payload = {**_entry_dict(entry), "hash": ""}
             if _digest(payload) != entry.hash:
                 raise ValueError(f"record {number}: hash mismatch, the record was modified")
             prev = entry.hash
@@ -205,6 +267,12 @@ class AuditTrail:
             writer.writeheader()
             for entry in entries:
                 writer.writerow(asdict(entry))
+
+    def recurrence(self, *, failure_mode: str | None = None) -> Any:
+        """Monthly incident recurrence rate by failure mode."""
+        from .recurrence import incident_recurrence
+
+        return incident_recurrence(self.entries(kind="incident"), failure_mode=failure_mode)
 
     def to_markdown(
         self,
